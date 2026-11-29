@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Formatting, clippy (for each release target that's installed too), rustdoc, the npm config's
-# hardening, and the linters below where they're installed. CI's lint check. CI's Linux lint job
-# installs them all and sets REQUIRE_LINTERS=true, so there a missing one fails instead of being
-# skipped.
+# Formatting, clippy (for each release target that's installed too), fuzz/Cargo.lock, rustdoc, the
+# npm config's hardening, and the linters below where they're installed. CI's lint check. CI's
+# Linux lint job installs them all and sets REQUIRE_LINTERS=true, so there a missing one fails
+# instead of being skipped.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 PATH=$PWD/node_modules/.bin:$PATH
@@ -62,6 +62,9 @@ while read -r target; do
     cargo clippy --all-targets --target "$target" -- -D warnings
   fi
 done < <(sed -n 's/.*target: \([a-z0-9_-]*\),.*/\1/p' .github/workflows/build.yml)
+# fuzz/ is a crate of its own with its own lockfile, which a change to Cargo.toml (a version bump, a
+# new dependency) leaves out of date. fuzz.yml only runs on pull requests that change fuzz/.
+cargo fetch --locked --manifest-path fuzz/Cargo.toml
 # Broken intra-doc links and bare URLs, which clippy doesn't check.
 RUSTDOCFLAGS='-D warnings' cargo doc --no-deps --locked --document-private-items
 if have shellcheck; then
