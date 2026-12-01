@@ -56,8 +56,8 @@ jsonc-parser = { version = "0.34.0", features = ["cst"] }
 lsp-server = "0.10.0"
 lsp-types = "0.97.0"
 # --watch.
-notify = "8.2.1"
-notify-debouncer-mini = "0.7.0"
+notify = "9.0.0"
+notify-debouncer-mini = "0.8.0"
 # The parser and its AST. oxc is 0.x and breaks its API between minor versions, so these move
 # together and on purpose.
 oxc_allocator = "0.157.0"
