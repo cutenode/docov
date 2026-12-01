@@ -12,7 +12,7 @@
 		"@microsoft/tsdoc-config": "0.18.3",
 		"knip": "6.44.2",
 		"oxfmt": "0.77.0",
-		"oxlint": "1.92.0",
+		"oxlint": "1.95.0",
 		"publint": "0.3.25"
 	},
 	"devEngines": {
