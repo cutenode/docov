@@ -2254,6 +2254,18 @@ fn the_public_scope_counts_what_entry_points_reach(tc: TestCase) {
     assert_eq!(scan(&source, SourceType::ts(), &rules).unwrap(), []);
 }
 
+/// tsconfig.json's `outDir` maps a built entry point to its source after a line comment ended by a
+/// lone `\r`, as TypeScript reads it.
+#[test]
+fn tsconfig_line_comments_end_at_a_lone_carriage_return() {
+    let dir = tempfile::tempdir().unwrap();
+    write(dir.path(), "package.json", r#"{ "module": "lib/index.js" }"#);
+    write(dir.path(), "src/index.ts", "export const a = 1;\n");
+    write(dir.path(), "tsconfig.json", "// built\r{ \"compilerOptions\": { \"outDir\": \"./lib\" } }");
+    let api = docov::public::Api::load(dir.path(), &[]);
+    assert!(api.is_ok(), "{:?}", api.err());
+}
+
 /// The public scope's load fails without a package.json, or with one that isn't JSON, and from
 /// the command line its errors exit 2, while a package it can load is counted.
 #[hegel::test(test_cases = 5)]
@@ -2854,8 +2866,8 @@ fn malformed_configs_fail_to_load_where_they_break(tc: TestCase) {
 }
 
 /// A config file loads the same with comments and trailing commas added as without them, strings
-/// that look like comments included, and fails to load with a `/` that starts no comment, or a `#`
-/// comment, which JSONC doesn't have.
+/// that look like comments included, with any newline (a lone `\r` ends a line comment in JSONC),
+/// and fails to load with a `/` that starts no comment, or a `#` comment, which JSONC doesn't have.
 #[hegel::test(test_cases = 50)]
 fn comments_in_config_files_change_nothing(tc: TestCase) {
     let dir = tempfile::tempdir().unwrap();
@@ -2876,10 +2888,11 @@ fn comments_in_config_files_change_nothing(tc: TestCase) {
     };
 
     let lines: Vec<_> = plain.lines().collect();
+    let newline = tc.draw(gs::sampled_from(vec!["\n", "\r\n", "\r"]));
     let mut commented = String::new();
     for (i, line) in lines.iter().enumerate() {
         match tc.draw(gs::integers::<u8>().max_value(2)) {
-            0 => commented.push_str("// a note\n"),
+            0 => commented.push_str(&format!("// a note{newline}")),
             1 => commented.push_str("/* a note */ "),
             _ => {}
         }
@@ -2888,7 +2901,7 @@ fn comments_in_config_files_change_nothing(tc: TestCase) {
         if closes_next && !line.ends_with(['{', '[']) && tc.draw(gs::booleans()) {
             commented.push(',');
         }
-        commented.push('\n');
+        commented.push_str(newline);
     }
     assert_eq!(load(&commented).unwrap(), load(&plain).unwrap(), "{commented}");
 

@@ -126,7 +126,7 @@ impl Layout {
     /// nothing is built.
     fn read(root: &Path) -> Self {
         let mut text = fs::read_to_string(root.join("tsconfig.json")).unwrap_or_default();
-        let options = json_strip_comments::strip(&mut text)
+        let options = crate::config::strip_comments(&mut text)
             .ok()
             .and_then(|()| serde_json::from_str::<Value>(&text).ok())
             .map(|tsconfig| tsconfig["compilerOptions"].clone())

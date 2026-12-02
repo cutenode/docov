@@ -317,7 +317,7 @@ fn layer(path: &Path, chain: &mut Vec<(PathBuf, PathBuf)>) -> Result<Layer, Erro
     // Comments and trailing commas turn into spaces, so serde_json's lines and columns still
     // match the file. A stray `/` stops it partway, after blanking that `/`, so it can't go on
     // to serde_json.
-    if json_strip_comments::strip(&mut text).is_err() {
+    if strip_comments(&mut text).is_err() {
         return Err(Error::Slash { path: path.to_owned() });
     }
     let parse = |source| Error::Parse { path: path.to_owned(), source };
@@ -354,6 +354,17 @@ fn layer(path: &Path, chain: &mut Vec<(PathBuf, PathBuf)>) -> Result<Layer, Erro
 /// loads reads this way.
 pub(crate) fn jsonc(text: &str) -> Result<CstRootNode, jsonc_parser::errors::ParseError> {
     CstRootNode::parse(text, &ParseOptions::default())
+}
+
+/// `text` with its comments and trailing commas turned into spaces by json_strip_comments, which
+/// ends a line comment only at a `\n`. JSONC and TypeScript end one at a lone `\r` too, so each
+/// becomes a `\n` first, keeping lines and columns where an editor shows them. Fails at a `/` that
+/// starts no comment.
+pub(crate) fn strip_comments(text: &mut String) -> io::Result<()> {
+    let lone_returns: Vec<_> =
+        text.match_indices('\r').map(|(i, _)| i).filter(|&i| !text[i + 1..].starts_with('\n')).collect();
+    lone_returns.into_iter().for_each(|i| text.replace_range(i..=i, "\n"));
+    json_strip_comments::strip(text)
 }
 
 /// `path`, written in a file in `dir`, as a path from the current folder with the OS's separator
