@@ -1,6 +1,6 @@
-//! The references in docs/, generated from the code, and the README's `console` examples, which are
-//! docov's real output. Each test fails when its file is stale, and `DOCOV_BLESS=1 cargo test --test
-//! docs` writes it anew.
+//! The references in docs/, generated from the code, the README's `console` examples, which are
+//! docov's real output, and PERSONAS.md's matrix and areas table. Each test fails when its file is
+//! stale, and `DOCOV_BLESS=1 cargo test --test docs` writes it anew.
 
 use std::{
     env, fs,
@@ -16,6 +16,8 @@ mod checks;
 mod config;
 #[path = "docs/formats.rs"]
 mod formats;
+#[path = "docs/personas.rs"]
+mod personas;
 
 /// The note at the top of each generated page.
 fn generated(from: &str) -> String {

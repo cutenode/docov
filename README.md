@@ -397,12 +397,14 @@ Each flag and docov.json key belongs to a feature, one file in `src/feature/` th
 
 `tests/tsdoc-oracle.test.mjs` runs each block in `tests/fixtures/tsdoc/jsdoc-types-corpus.json` through `@microsoft/tsdoc` and fails when docov's `tsdoc-*` findings, with `tsdocJsdocTypes` off or on, aren't its findings. `tests/props/tsdoc.rs` writes that file from the tsdoc fixtures, `corpus.json` and generated JSDoc, fails when it's stale, and rewrites it with `DOCOV_BLESS=1`.
 
-`tests/docs.rs` generates `docs/` from the schema, the registries and each format's and check's module docs, and runs the README's `console` examples on `tests/fixtures/quickstart`. It fails when any of them is stale, and `DOCOV_BLESS=1` rewrites them.
+`tests/docs.rs` generates `docs/` from the schema, the registries and each format's and check's module docs, runs the README's `console` examples on `tests/fixtures/quickstart`, and writes the matrix and areas table in [PERSONAS.md](PERSONAS.md) from its personas' tables. It fails when any of them is stale, and `DOCOV_BLESS=1` rewrites them.
+
+[PERSONAS.md](PERSONAS.md) is who docov is for and who works on it. Keep a persona true when a change reaches it, and [review a change as a persona](PERSONAS.md#reviewing-a-change-as-a-persona) to read a pull request as each one it touches.
 
 ```bash
 cargo run -- [PATHS]...   # docov on a project
 tools/check.sh            # what CI runs: tools/lint.sh (format, clippy, rustdoc, matching crate and npm versions, the npm config's hardening, and the linters above), tools/coverage.sh (coverage for the whole suite, for the Hegel properties alone, and for the npm launcher's and release scripts' tests, plus tests/tsdoc-oracle.test.mjs), and tools/npm-pack-check.sh (the npm packages built, checked with publint, packed, installed and run)
-DOCOV_BLESS=1 cargo test --test docs   # regenerate docs/ and the README's example output
+DOCOV_BLESS=1 cargo test --test docs   # regenerate docs/, the README's example output and PERSONAS.md's blocks
 tools/jsdoc-oracle.sh [DIR]   # where docov and jsdoc disagree on a folder of plain JavaScript (default: tests/fixtures/jsdoc)
 tools/npm-approve.sh 1.2.3   # put a release's staged npm packages live
 ```
