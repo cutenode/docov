@@ -23,6 +23,7 @@ use docov::{
     walk::Exclude,
 };
 use hegel::{TestCase, generators as gs};
+use notify_debouncer_mini::{DebouncedEvent, DebouncedEventBatch, DebouncedEventKind, notify};
 use oxc_span::SourceType;
 
 use super::{Room, docov_command, plain, render, reports, write};
@@ -1043,6 +1044,21 @@ fn watch_scans_again_after_changes(tc: TestCase) {
     let after_config = scanned_after(first.path(), "docov.json").expect("a scan after a config change");
     let after_source = scanned_after(second.path(), "a.ts").expect("a scan after a source change");
     assert!(after_config >= 2 && after_source > after_config, "{after_config} {after_source}");
+}
+
+/// A burst of changes scans again when it touched a config, JavaScript or TypeScript file, and a
+/// rescan, which the watcher sends when it may have missed changes, always does. An error doesn't.
+#[hegel::test(test_cases = 30)]
+fn watch_scans_again_for_scanned_files_and_rescans(tc: TestCase) {
+    let names = tc.draw(
+        gs::vecs(gs::sampled_from(vec!["a.ts", "b.mjs", "docov.json", ".docovrc", "README.md", "c.txt"])).max_size(4),
+    );
+    let touched_scanned = names.iter().any(|name| !name.ends_with(".md") && !name.ends_with(".txt"));
+    let events =
+        names.iter().map(|name| DebouncedEvent::new(PathBuf::from("x").join(name), DebouncedEventKind::Any)).collect();
+    assert_eq!(watch::changed(&Ok(DebouncedEventBatch::Events(events))), touched_scanned, "{names:?}");
+    assert!(watch::changed(&Ok(DebouncedEventBatch::Rescan)));
+    assert!(!watch::changed(&Err(notify::Error::generic("gone"))));
 }
 
 /// With `--cache`, a scan reuses each file's items while its size and modified time and the scope

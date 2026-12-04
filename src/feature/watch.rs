@@ -9,7 +9,7 @@ use std::{
 
 use clap::{ArgMatches, FromArgMatches};
 use notify::RecursiveMode;
-use notify_debouncer_mini::{DebounceEventResult, Debouncer, new_debouncer};
+use notify_debouncer_mini::{DebounceEventResult, DebouncedEventBatch, Debouncer, new_debouncer};
 use oxc_span::SourceType;
 
 use crate::{
@@ -92,9 +92,13 @@ fn watcher(paths: &[PathBuf], send: mpsc::Sender<DebounceEventResult>) -> notify
     })
 }
 
-/// Whether a burst of changes touched a file a scan reads.
-fn changed(changes: &DebounceEventResult) -> bool {
-    changes.as_ref().is_ok_and(|events| events.iter().any(|event| scanned(&event.path)))
+/// Whether a burst of changes touched a file a scan reads. A rescan, sent when the watcher may have
+/// missed changes, counts as one.
+pub fn changed(changes: &DebounceEventResult) -> bool {
+    changes.as_ref().is_ok_and(|batch| match batch {
+        DebouncedEventBatch::Events(events) => events.iter().any(|event| scanned(&event.path)),
+        _ => true,
+    })
 }
 
 /// Whether a scan reads the file at `path`: JavaScript, TypeScript or a config file.

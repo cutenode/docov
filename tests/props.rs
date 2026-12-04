@@ -2540,10 +2540,12 @@ fn write(dir: &Path, path: &str, text: &str) {
 }
 
 /// An exclude glob globset reads but can't build: its alternates nest deeper than the regex parser
-/// allows (it fails from 125 deep). A glob too big to build fails at the same step, but takes about
-/// a second under coverage, enough over ten cases to trip Hegel's TooSlow check on a loaded machine.
+/// allows. globset reads alternates up to 100 deep, and each of these is a group, an alternation
+/// and a concatenation (`x` before the next group) to the regex parser, which stops at 250 levels.
+/// A glob too big to build fails at the same step, but takes about a second under coverage, enough
+/// over ten cases to trip Hegel's TooSlow check on a loaded machine.
 fn unbuildable_glob() -> String {
-    format!("{}b{}", "{a,".repeat(200), "}".repeat(200))
+    format!("{}b{}", "{a,x".repeat(90), "}".repeat(90))
 }
 
 /// Where a generated project's settings come from.
