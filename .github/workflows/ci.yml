@@ -214,9 +214,15 @@ jobs:
           cargo "+$msrv" package --locked
 
   # The npm launcher's tests on Node 22, the oldest LTS line still maintained and the oldest
-  # @docov/cli's `engines` allows. coverage runs them on .node-version's. Raise both when 22 reaches
+  # @docov/cli's `engines` allows: on 22.0.0, the floor `>=22` lets in, and on the latest 22.
+  # coverage runs them on .node-version's. Raise this matrix and `engines` together when 22 reaches
   # its end of life (April 2027).
   launcher-lts:
+    name: launcher-lts (${{ matrix.node }})
+    strategy:
+      fail-fast: false
+      matrix:
+        node: ["22.0.0", "22"]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -225,7 +231,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: 22
+          node-version: ${{ matrix.node }}
           package-manager-cache: false
       - run: node --test npm/launcher.test.mjs
 
