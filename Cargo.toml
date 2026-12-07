@@ -81,7 +81,7 @@ schemars = { version = "1.2.3", features = ["derive"] }
 serde = { version = "1.0.229", features = ["derive"] }
 # `float_roundtrip` reads a number back as the f64 that was written, so `--compare` gets an earlier
 # report's percentages exactly rather than one bit off.
-serde_json = { version = "1.0.154", features = ["float_roundtrip"] }
+serde_json = { version = "1.0.157", features = ["float_roundtrip"] }
 thiserror = "2.0.21"
 # TSDoc's grammar for the tsdoc-* checks, and tsdoc.json: a port of @microsoft/tsdoc.
 tsdocrs = "0.2.0"
