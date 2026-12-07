@@ -23,10 +23,20 @@ for dir in "$bins"/*/; do
   cp "$dir/$exe" LICENSE "$pkg/"
   # Artifact downloads drop the executable bit, and npm packs the mode it finds.
   chmod +x "$pkg/$exe"
-  # Scoped packages publish as private unless they say otherwise.
+  # Scoped packages publish as private unless they say otherwise. keywords, author and homepage are
+  # @docov/cli's, so the platform packages turn up in the same searches and link the same pages.
   jq --arg name "@docov/$platform" --arg os "$os" --arg cpu "$cpu" --arg exe "$exe" \
-    '{name: $name, version, description: "docov'\''s binary for \($os) \($cpu)", license, repository, os: [$os], cpu: [$cpu], files: [$exe], publishConfig: {access: "public"}}' \
+    '{name: $name, version, description: "docov'\''s binary for \($os) \($cpu)", keywords, homepage, license, author, repository, os: [$os], cpu: [$cpu], files: [$exe], publishConfig: {access: "public"}}' \
     npm/docov/package.json >"$pkg/package.json"
+  # npm packs README.md and shows it on the package's page, which otherwise says "No README data
+  # found" to anyone who lands on a platform package.
+  cat >"$pkg/README.md" <<EOF
+# @docov/$platform
+
+docov's binary for $os $cpu. \`npm install --save-dev @docov/cli\` installs it: [@docov/cli](https://www.npmjs.com/package/@docov/cli) depends on this package on this platform and runs the binary from it.
+
+docov measures how much of a JavaScript or TypeScript project's API has doc comments. Docs: https://cutenode.io/docov/
+EOF
 done
 
 cp README.md LICENSE npm/docov/
