@@ -1,6 +1,6 @@
 # docov
 
-docov measures how much of a JavaScript or TypeScript project's API has doc comments, and lists each declaration that has none. It's for projects that want to hold that number in CI the way they hold test coverage, and to see what to document next. It reads JSDoc and TSDoc, and parses with [oxc](https://oxc.rs), so TypeScript, JSX, ES modules and CommonJS need no build step.
+docov measures how much of a JavaScript or TypeScript project's API has doc comments, and lists each declaration that has none. It's for projects that want to hold that number in CI the way they hold test coverage, and to see what to document next. It reads JSDoc and TSDoc, and parses with [oxc](https://oxc.rs), so TypeScript, JSX, ES modules and CommonJS need no build step. Its page is [cutenode.io/docov](https://cutenode.io/docov/).
 
 ## Install
 
