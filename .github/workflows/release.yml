@@ -4,11 +4,11 @@ name: Release
 # release PR from the conventional commits since the last tag, bumping npm/docov/package.json, and
 # cargo-pr bumps the rest on it to match. Merging the PR tags it and dispatches this workflow on
 # the tag, which builds the binaries, then stages the npm packages (tools/npm-approve.sh approves
-# them) and publishes the crate alongside. Both registries use trusted publishing, so there are no
-# tokens here. tools/bootstrap-publishing.sh sets that up.
+# them) and publishes the crate alongside. Both registries use trusted publishing, so publishing
+# needs no tokens. tools/bootstrap-publishing.sh sets that up.
 on:
   push:
-    # release/v* picks up hand edits to an open release PR
+    # release/v* picks up hand edits to an open release PR. The pr job skips pushes the app makes.
     branches: [main, "release/v*"]
   pull_request:
     types: [closed]
@@ -47,7 +47,10 @@ jobs:
           github.event_name == 'push'
           && (
             github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
-            || startsWith(github.ref, 'refs/heads/release/v')
+            || (
+              startsWith(github.ref, 'refs/heads/release/v')
+              && github.event.sender.type != 'Bot'
+            )
           )
         ) || (
           github.event_name == 'workflow_dispatch'
@@ -56,13 +59,20 @@ jobs:
       )
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    permissions:
-      contents: write
-      pull-requests: write
+    permissions: {} # uppt/pr does everything with the app token below
     steps:
+      # CI on a release PR pushed with GITHUB_TOKEN waits for someone to approve it. Pushed with an
+      # app's token, it starts on its own.
+      - id: app-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.CI_APP_CLIENT_ID }}
+          private-key: ${{ secrets.CI_APP_PRIVATE_KEY }}
+          permission-contents: write # push the release branch and delete superseded ones
+          permission-pull-requests: write # open the release PR, update its body, close superseded PRs
       - uses: danielroe/uppt/pr@2c9a289359311b9661cc99886a71121209b89d17 # v0.6.14
         with:
-          token: ${{ secrets.GITHUB_TOKEN }}
+          token: ${{ steps.app-token.outputs.token }}
           prerelease: ${{ inputs.prerelease }}
           title: "chore(release): v{version}"
           # npm/platforms only exists while pack runs: tools/npm-platforms.sh writes it.
@@ -77,8 +87,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
-      contents: write
-      pull-requests: read
+      contents: read # check out main
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -87,9 +96,17 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - run: rustup toolchain install
+      # pushed as the app, like pr's pushes, so the bump commit gets CI too
+      - id: app-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.CI_APP_CLIENT_ID }}
+          private-key: ${{ secrets.CI_APP_PRIVATE_KEY }}
+          permission-contents: write # push the bump to the release branch
+          permission-pull-requests: read # list the open release PRs
       - run: tools/release-pr-cargo.sh
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
 
   # uppt/pr lists a commit that reached main under two hashes twice, and has no setting for it
   changelog-pr:
