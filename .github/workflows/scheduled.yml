@@ -127,5 +127,5 @@ jobs:
     with:
       details: >-
         A failed Hegel property's examples are in the run's hegel artifact; copying them to .hegel/
-        replays them first in the next local run. A fuzz target's crash is in its
+        replays them first in the next local run. A fuzz target's crash or timeout is in its
         fuzz-<target> artifact; `cargo +nightly fuzz run <target> <file>` replays it.

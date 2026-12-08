@@ -67,29 +67,16 @@ jobs:
           path: fuzz/corpus/${{ matrix.target }}
           key: fuzz-corpus-${{ matrix.target }}-${{ github.run_id }}
           restore-keys: fuzz-corpus-${{ matrix.target }}-
-      # The scan target also starts from the test fixtures, whose first byte picks the language.
-      # oxc's parser takes exponential time on some short TypeScript
-      # (https://github.com/oxc-project/oxc/issues/27637), which nothing here can fix, so fork mode
-      # keeps going past an input that times out, saving it as an artifact, and still stops at a
-      # panic. Fork mode exits with the child's wait status, which comes out as 0 after a panic, so
-      # the crash files it writes decide.
+      # The scan target also starts from the test fixtures, whose first byte picks the language, and
+      # from fuzz/regressions/scan, inputs that took oxc_parser before 0.160 exponential time
+      # (https://github.com/oxc-project/oxc/issues/27637). An input that runs past the timeout fails
+      # the job like a panic does.
       - run: |
           mkdir -p "fuzz/corpus/$TARGET"
           seeds=()
-          [[ $TARGET == scan ]] && seeds=(tests/fixtures)
+          [[ $TARGET == scan ]] && seeds=(tests/fixtures fuzz/regressions/scan)
           cargo +nightly fuzz run "$TARGET" "fuzz/corpus/$TARGET" "${seeds[@]}" -- \
-            -max_total_time="$SECONDS_EACH" -timeout=10 -rss_limit_mb=2048 -fork=1 -ignore_timeouts=1
-          crashes=$(find "fuzz/artifacts/$TARGET" \( -name 'crash-*' -o -name 'leak-*' \) 2>/dev/null)
-          if [[ -n $crashes ]]; then
-            echo "$crashes"
-            exit 1
-          fi
-      # Inputs that timed out, which fail nothing, for a look at whether they're oxc's.
-      - if: ${{ !cancelled() && hashFiles(format('fuzz/artifacts/{0}/timeout-*', matrix.target)) != '' }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: fuzz-${{ matrix.target }}-timeouts
-          path: fuzz/artifacts/${{ matrix.target }}/timeout-*
+            -max_total_time="$SECONDS_EACH" -timeout=10 -rss_limit_mb=2048
       # Down to the inputs that each add coverage, so the cache doesn't grow every week. Saved even
       # when the target crashed, so what it found before isn't lost.
       - if: ${{ !cancelled() && github.event_name != 'pull_request' }}
@@ -99,12 +86,10 @@ jobs:
         with:
           path: fuzz/corpus/${{ matrix.target }}
           key: fuzz-corpus-${{ matrix.target }}-${{ github.run_id }}
-      # `cargo fuzz run <target> <file>` replays a crash.
+      # `cargo fuzz run <target> <file>` replays a crash or a timeout.
       - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: fuzz-${{ matrix.target }}
-          path: |
-            fuzz/artifacts/${{ matrix.target }}
-            !fuzz/artifacts/${{ matrix.target }}/timeout-*
+          path: fuzz/artifacts/${{ matrix.target }}
           if-no-files-found: ignore
