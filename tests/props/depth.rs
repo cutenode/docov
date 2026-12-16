@@ -172,6 +172,23 @@ fn jsx_in_attributes_fails_where_it_passes_the_limit(tc: TestCase) {
     assert_eq!(too_deep(&source, SourceType::tsx()), Some(at));
 }
 
+/// A keyword that can be a name, before a `/`, and a quote or `/` with no end on its line hide
+/// none of the nesting after them.
+#[hegel::test(test_cases = 50)]
+fn a_name_or_an_unended_quote_hides_no_nesting(tc: TestCase) {
+    let names =
+        vec!["of", "as", "is", "satisfies", "keyof", "infer", "readonly", "unique", "asserts", "yield", "await"];
+    let before = match tc.draw(gs::integers::<u8>().max_value(2)) {
+        0 => format!("x = {} / ", tc.draw(gs::sampled_from(names))),
+        1 => format!("x = {}", tc.draw(gs::sampled_from(vec!["'", "\"", "/"]))),
+        _ => format!("x = /{}", tc.draw(gs::sampled_from(vec!["[/", "\\/"]))),
+    };
+    let open = tc.draw(gs::sampled_from(vec!["(", "[", "{"]));
+    let source = format!("{before}{}", open.repeat(LIMIT + 1));
+    let at = too_deep(&source, SourceType::ts());
+    assert!(at.is_some_and(|at| at >= before.len()), "{source:.40}: {at:?}");
+}
+
 /// A closer with nothing of its kind open closes nothing, so it hides none of the nesting after it.
 #[hegel::test(test_cases = 50)]
 fn a_stray_closer_hides_no_nesting(tc: TestCase) {

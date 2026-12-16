@@ -1,21 +1,44 @@
-//! How deeply a file nests, read before oxc parses it.
+//! How deeply a file nests, and a stack deep enough for it.
 //!
 //! oxc's parser recurses once for each level a file nests and has no limit of its own
 //! (<https://github.com/oxc-project/oxc/issues/21953>), so a file nested a few thousand levels deep
-//! overflows the stack and aborts the process. [`too_deep`] reads the file once without recursing
-//! and finds where it passes [`LIMIT`], so the scan fails there with an error instead.
+//! overflows a thread's usual stack and aborts the process. [`on_stack`] parses on a stack sized
+//! for the file, which is what keeps that from happening. [`too_deep`] reads the file first,
+//! without recursing, so a file nested past [`LIMIT`] fails the scan with an error where it does,
+//! before the parser spends that stack.
 //!
-//! It reads tokens and doesn't parse, so it counts what can nest: each bracket, template, JSX
-//! element and `<` that's open, the prefix operators (`!`, `typeof`, `new`, …) before an operand,
-//! and the right-associative operators and statement keywords (`=`, `=>`, `?`, `if`, …) since the
-//! last `,`, `;`, or line break that ends a statement. Where a token could be read two ways, it
-//! takes the one that counts more.
+//! [`too_deep`] reads tokens and doesn't parse, so it counts what can nest: each bracket, template,
+//! JSX element and `<` that's open, the prefix operators (`!`, `typeof`, `new`, …) before an
+//! operand, and the right-associative operators and statement keywords (`=`, `=>`, `?`, `if`, …)
+//! since the last `,`, `;`, or line break that ends a statement. Where a token could be read two
+//! ways, it takes the one that counts more when it can, but a guess can still be wrong, as a `/`
+//! after a `}` can be.
+
+use std::thread;
 
 use oxc_span::SourceType;
 
-/// The most levels a file can nest. Real code stays far below it. In a release build, oxc's parser
-/// has room for it on Windows' 1 MiB main thread, and under the fuzz targets' sanitizer on 8 MiB.
+/// The most levels a file can nest. Real code stays far below it.
 pub const LIMIT: usize = 500;
+
+/// The stack [`on_stack`] gives each byte of a file: the parser has used at most 1.5 KiB a byte in a
+/// release build, and 6 KiB in a debug build and under the fuzz targets' sanitizer.
+const STACK_PER_BYTE: usize = 16 << 10;
+
+/// The most stack [`on_stack`] asks for. It's address space the thread reserves, and only the
+/// pages the parser reaches are used. It's room for any file up to 64 KiB, and in a larger one for
+/// some 170,000 levels of nesting under the sanitizer and 700,000 in a release build.
+const MAX_STACK: usize = 1 << 30;
+
+/// Runs `parse`, which parses `source` and walks what it finds, on a thread whose stack fits however
+/// deep `source` can nest.
+pub fn on_stack<T: Send>(source: &str, parse: impl FnOnce() -> T + Send) -> T {
+    let size = source.len().saturating_mul(STACK_PER_BYTE).saturating_add(1 << 20).min(MAX_STACK);
+    thread::scope(|scope| {
+        let parser = thread::Builder::new().stack_size(size).spawn_scoped(scope, parse);
+        parser.expect("a thread to parse on").join().expect("the parser doesn't panic")
+    })
+}
 
 /// The offset in `source` where it nests deeper than [`LIMIT`], if it does.
 pub fn too_deep(source: &str, source_type: SourceType) -> Option<usize> {
@@ -104,11 +127,15 @@ const PREFIXES: [&[u8]; 9] =
 const CHAIN: [&[u8]; 8] = [b"yield", b"asserts", b"if", b"for", b"while", b"with", b"do", b"extends"];
 
 /// Words between two operands, like a binary operator. They go on with the statement before them
-/// across a line break, and an operand comes after them, which a `/` starts as a regex.
+/// across a line break.
 const BINARY: [&[u8]; 7] = [b"in", b"of", b"instanceof", b"as", b"satisfies", b"extends", b"is"];
 
 /// Other keywords an operand comes after.
 const OPERATORS: [&[u8]; 5] = [b"return", b"throw", b"case", b"default", b"else"];
+
+/// The keywords above that can be names too (`let of = 1`), or are only types' keywords.
+const NAMES: [&[u8]; 11] =
+    [b"of", b"as", b"satisfies", b"is", b"keyof", b"readonly", b"unique", b"infer", b"asserts", b"yield", b"await"];
 
 /// Other words that go on with the statement before them across a line break.
 const CONTINUES: [&[u8]; 5] = [b"else", b"while", b"catch", b"finally", b"implements"];
@@ -424,15 +451,15 @@ impl Depth<'_> {
         if let Some(chain) = before.filter(|_| word == b"else" || word == b"while") {
             self.chain = chain;
         }
-        if binary || OPERATORS.contains(&word) {
-            self.operand = false;
-            if word == b"case" || word == b"default" {
-                self.chain = Chain::default();
-            }
+        if word == b"case" || word == b"default" {
+            self.chain = Chain::default();
         }
-        let prefix = PREFIXES.contains(&word);
-        if prefix || CHAIN.contains(&word) {
-            self.operand = false;
+        let (prefix, chain) = (PREFIXES.contains(&word), CHAIN.contains(&word));
+        // An operand comes after a keyword, unless the keyword can be a name too: then a `/` after
+        // it divides, which reads what follows as code, and so counts it.
+        let keyword = binary || prefix || chain || OPERATORS.contains(&word);
+        self.operand = !keyword || NAMES.contains(&word);
+        if prefix || chain {
             self.header = matches!(word, b"if" | b"for" | b"while" | b"with");
             return self.count(prefix);
         }

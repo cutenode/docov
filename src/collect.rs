@@ -300,7 +300,20 @@ pub(crate) fn parse<'a>(
 
 /// Parses and collects `source`, from the file at `path` if it's from one, keeping what it passes
 /// over when `skips` is on, and hands what it found to `finish`.
-fn collect<T>(
+fn collect<T: Send>(
+    source: &str,
+    source_type: SourceType,
+    rules: &Rules,
+    path: Option<&Path>,
+    skips: bool,
+    finish: impl FnOnce(Collected<'_>) -> T + Send,
+) -> Result<T, SyntaxError> {
+    // The walks after the parse recurse as deep as it does.
+    depth::on_stack(source, || collect_here(source, source_type, rules, path, skips, finish))
+}
+
+/// [`collect`], on the stack it's on.
+fn collect_here<T>(
     source: &str,
     source_type: SourceType,
     rules: &Rules,

@@ -3,7 +3,7 @@ use std::{fs, path::Path};
 use oxc_span::SourceType;
 
 use super::{LIMIT, too_deep};
-use crate::collect::{Error, Rules, scan_source};
+use crate::collect::{Error, Rules, scan, scan_source};
 
 /// `open` `n` times, then `inner`, then `close` `n` times.
 fn nested(open: &str, inner: &str, close: &str, n: usize) -> String {
@@ -112,6 +112,31 @@ fn what_ends_stops_counting() {
     for (source_type, source) in cases {
         assert_eq!(too_deep(&source, source_type), None, "{}", &source[..80]);
     }
+}
+
+/// A keyword that can be a name divides what's after it, so nesting there counts: read as a
+/// regex, it would hide the nesting up to the next `/`.
+#[test]
+fn a_keyword_used_as_a_name_divides() {
+    let names = ["of", "as", "is", "satisfies", "keyof", "infer", "readonly", "unique", "asserts", "yield", "await"];
+    let missed: Vec<_> = names
+        .into_iter()
+        .filter(|name| {
+            let source = format!("let {name} = 1;\nx = {name} / {} / 2;\n", nested("[", "1", "]", LIMIT + 1));
+            let error = scan(&source, SourceType::cjs(), &Rules::default()).err();
+            error.is_none_or(|error| error.message != "Nested more than 500 levels deep")
+        })
+        .collect();
+    assert_eq!(missed, [""; 0]);
+}
+
+/// What the depth reads wrong still parses, on a stack sized for the file: here a `/` after a `}`
+/// starts a regex, which it reads as dividing, so the quote in the regex hides the rest of the line.
+#[test]
+fn the_parser_has_the_stack_for_what_the_depth_misses() {
+    let source = format!("function f() {{}}\n/'/; x = {}; '';\n", nested("[", "", "]", 20_000));
+    assert_eq!(too_deep(&source, SourceType::cjs()), None);
+    assert_eq!(scan(&source, SourceType::cjs(), &Rules::default()).unwrap(), []);
 }
 
 /// A `<` in TSX is a tag only where an operand starts, and TypeScript's `<T,>` and

@@ -225,8 +225,13 @@ impl Graph {
     fn read(&self, path: &Path) -> Option<Module> {
         let source_type = SourceType::from_path(path).ok()?;
         let source = fs::read_to_string(path).ok()?;
+        crate::collect::depth::on_stack(&source, || self.module(path, &source, source_type))
+    }
+
+    /// What `source`, the text of the module at `path`, exports, if it parses.
+    fn module(&self, path: &Path, source: &str, source_type: SourceType) -> Option<Module> {
         let allocator = Allocator::default();
-        let parsed = crate::collect::parse(&allocator, &source, source_type).ok()?;
+        let parsed = crate::collect::parse(&allocator, source, source_type).ok()?;
         let dir = path.parent().expect("a file is in a folder");
         let resolve =
             |specifier: &StringLiteral| specifier.value.as_str().and_then(|s| resolve(&self.resolver, dir, s));
