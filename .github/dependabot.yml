@@ -1,5 +1,17 @@
 # Monthly, grouped updates, each a week old first, so a compromised release has time to be pulled.
+# oxc's packages are the exception: they come daily, all in one pull request (the oxc entries at the
+# end, which the others ignore). On npm they wait 3 days, the age .npmrc's min-release-age requires.
 version: 2
+multi-ecosystem-groups:
+  # oxc's crates break their API between minor versions, so they move together, with oxlint and
+  # oxfmt alongside.
+  oxc:
+    schedule:
+      interval: daily
+    commit-message:
+      prefix: chore
+      include: scope
+
 updates:
   - package-ecosystem: github-actions
     directory: /
@@ -20,16 +32,13 @@ updates:
       interval: monthly
     cooldown:
       default-days: 7
+    ignore:
+      - dependency-name: "oxc*"
     commit-message:
       prefix: chore
       include: scope
     groups:
-      # oxc's crates break their API between minor versions, so they move together.
-      oxc:
-        patterns: ["oxc_*"]
-        exclude-patterns: [oxc_resolver]
-      # The rest (a crate goes in the first group it matches), but hegeltest, whose beta releases
-      # break its API and get a PR of their own.
+      # All but hegeltest, whose beta releases break its API and get a PR of their own.
       cargo:
         patterns: ["*"]
         exclude-patterns: [hegeltest]
@@ -40,6 +49,12 @@ updates:
       interval: monthly
     cooldown:
       default-days: 7
+    ignore:
+      - dependency-name: "oxc*"
+      - dependency-name: "@oxc-*/*"
+      - dependency-name: "oxlint*"
+      - dependency-name: "@oxlint/*"
+      - dependency-name: "oxfmt*"
     commit-message:
       prefix: chore
       include: scope
@@ -51,3 +66,17 @@ updates:
     commit-message:
       prefix: chore
       include: scope
+
+  - package-ecosystem: cargo
+    directories: [/, /fuzz]
+    multi-ecosystem-group: oxc
+    patterns: ["oxc*"]
+    cooldown:
+      default-days: 7
+
+  - package-ecosystem: npm
+    directory: /
+    multi-ecosystem-group: oxc
+    patterns: ["oxc*", "@oxc-*/*", "oxlint*", "@oxlint/*", "oxfmt*"]
+    cooldown:
+      default-days: 3
