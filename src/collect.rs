@@ -431,6 +431,13 @@ impl<'s> Found<'s> {
         self.params = value_params(value);
         self.shape = Shape::value(value);
     }
+
+    /// Sets its parameters and shape from a function: its own declaration, or an object literal's
+    /// method (`a() {}`, `get a() {}`), which oxc keeps apart from `a: function () {}`.
+    fn function(&mut self, f: &Function<'s>) {
+        self.params = Some(params(&f.params));
+        self.shape = Shape::of(f);
+    }
 }
 
 struct Collector<'s> {
@@ -707,14 +714,22 @@ impl<'s> Collector<'s> {
             return;
         };
         for property in &object.properties {
-            let ObjectPropertyKind::ObjectProperty(p) = property else { continue };
-            if let Expression::Identifier(id) = &p.value {
-                self.exported.insert((id.name.as_str(), Via::Cjs));
-                continue;
+            match property {
+                ObjectPropertyKind::ObjectProperty(p) => {
+                    if let Expression::Identifier(id) = &p.value {
+                        self.exported.insert((id.name.as_str(), Via::Cjs));
+                        continue;
+                    }
+                    let start = p.span.start;
+                    let key = key_name(self.source, &p.key);
+                    self.push(Site { at: start, ..site }, start, key, value_kind(&p.value)).value(&p.value);
+                }
+                ObjectPropertyKind::MethodProperty(m) => {
+                    let (start, key) = (m.span.start, key_name(self.source, &m.key));
+                    self.push(Site { at: start, ..site }, start, key, Kind::Function).function(&m.value);
+                }
+                ObjectPropertyKind::SpreadProperty(_) => {}
             }
-            let start = p.span.start;
-            let key = key_name(self.source, &p.key);
-            self.push(Site { at: start, ..site }, start, key, value_kind(&p.value)).value(&p.value);
         }
     }
 
@@ -744,9 +759,7 @@ impl<'s> Collector<'s> {
         } else if overload == Some(name) {
             return self.skip(f.span.start, || name.to_owned(), OVERLOAD);
         }
-        let found = self.push(site, f.span.start, name.to_owned(), Kind::Function);
-        found.params = Some(params(&f.params));
-        found.shape = Shape::of(f);
+        self.push(site, f.span.start, name.to_owned(), Kind::Function).function(f);
     }
 
     fn class(&mut self, class: &Class<'s>, site: Site<'s>) {
@@ -863,10 +876,20 @@ impl<'s> Collector<'s> {
         let lends = doc::text(&parent, "lends").and_then(|text| text.split_whitespace().next().map(str::to_owned));
         let owner = lends.as_deref().unwrap_or(name);
         for property in &object.properties {
-            let ObjectPropertyKind::ObjectProperty(p) = property else { continue };
-            let (key, kind) =
-                (key_name(self.source, &p.key), if p.value.is_function() { Kind::Method } else { Kind::Property });
-            self.member(site, p.span.start, (owner, &key), kind, Some(&parent)).value(&p.value);
+            match property {
+                ObjectPropertyKind::ObjectProperty(p) => {
+                    let (key, kind) = (
+                        key_name(self.source, &p.key),
+                        if p.value.is_function() { Kind::Method } else { Kind::Property },
+                    );
+                    self.member(site, p.span.start, (owner, &key), kind, Some(&parent)).value(&p.value);
+                }
+                ObjectPropertyKind::MethodProperty(m) => {
+                    let key = key_name(self.source, &m.key);
+                    self.member(site, m.span.start, (owner, &key), Kind::Method, Some(&parent)).function(&m.value);
+                }
+                ObjectPropertyKind::SpreadProperty(_) => {}
+            }
         }
     }
 }
