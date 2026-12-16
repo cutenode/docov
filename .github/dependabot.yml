@@ -1,6 +1,6 @@
 # Monthly, grouped updates, each a week old first, so a compromised release has time to be pulled.
 # oxc's packages are the exception: they come daily, all in one pull request (the oxc entries at the
-# end, which the others ignore). On npm they wait 3 days, the age .npmrc's min-release-age requires.
+# end, which the others ignore), with the same week-long cooldown.
 version: 2
 multi-ecosystem-groups:
   # oxc's crates break their API between minor versions, so they move together, with oxlint and
@@ -79,4 +79,4 @@ updates:
     multi-ecosystem-group: oxc
     patterns: ["oxc*", "@oxc-*/*", "oxlint*", "@oxlint/*", "oxfmt*"]
     cooldown:
-      default-days: 3
+      default-days: 7
