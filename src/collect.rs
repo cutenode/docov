@@ -2,7 +2,6 @@
 
 use std::{fs, io, path::Path, path::PathBuf};
 
-pub mod depth;
 mod diagnose;
 pub(crate) mod doc;
 mod explain;
@@ -10,6 +9,7 @@ mod facts;
 mod ignore;
 mod rules;
 mod shape;
+pub mod stack;
 mod stub;
 
 use oxc_allocator::Allocator;
@@ -19,7 +19,7 @@ use oxc_ast::ast::{
     ObjectPropertyKind, PropertyKey, Statement, TSAccessibility, TSInterfaceDeclaration, TSSignature, TSType,
 };
 use oxc_jsdoc::JSDoc;
-use oxc_parser::{Parser, ParserReturn};
+use oxc_parser::Parser;
 use oxc_span::{GetSpan, SourceType, Span};
 use rustc_hash::{FxHashMap, FxHashSet};
 use schemars::JsonSchema;
@@ -286,18 +286,6 @@ impl Collected<'_> {
     }
 }
 
-/// Parses `source`, unless it nests deeper than the parser can go without overflowing the stack.
-pub(crate) fn parse<'a>(
-    allocator: &'a Allocator,
-    source: &'a str,
-    source_type: SourceType,
-) -> Result<ParserReturn<'a>, SyntaxError> {
-    if let Some(offset) = depth::too_deep(source, source_type) {
-        return Err(SyntaxError { offset, message: format!("Nested more than {} levels deep", depth::LIMIT) });
-    }
-    Ok(Parser::new(allocator, source, source_type).parse())
-}
-
 /// Parses and collects `source`, from the file at `path` if it's from one, keeping what it passes
 /// over when `skips` is on, and hands what it found to `finish`.
 fn collect<T: Send>(
@@ -309,7 +297,7 @@ fn collect<T: Send>(
     finish: impl FnOnce(Collected<'_>) -> T + Send,
 ) -> Result<T, SyntaxError> {
     // The walks after the parse recurse as deep as it does.
-    let collected = depth::on_stack(source, || collect_here(source, source_type, rules, path, skips, finish));
+    let collected = stack::on_stack(source, || collect_here(source, source_type, rules, path, skips, finish));
     collected.unwrap_or_else(|| Err(SyntaxError { offset: 0, message: "Too large to parse safely".into() }))
 }
 
@@ -323,7 +311,7 @@ fn collect_here<T>(
     finish: impl FnOnce(Collected<'_>) -> T,
 ) -> Result<T, SyntaxError> {
     let allocator = Allocator::default();
-    let parsed = parse(&allocator, source, source_type)?;
+    let parsed = Parser::new(&allocator, source, source_type).parse();
     if let Some(error) = parsed.diagnostics.errors().next() {
         let offset = error.labels.first().map_or(0, |label| label.offset() as usize);
         return Err(SyntaxError { offset, message: error.message.to_string() });

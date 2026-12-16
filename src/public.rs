@@ -10,6 +10,7 @@ use std::{
 
 use oxc_allocator::Allocator;
 use oxc_ast::ast::{Declaration, ExportDefaultDeclarationKind, ImportDeclarationSpecifier, Statement, StringLiteral};
+use oxc_parser::Parser;
 use oxc_resolver::{ResolveOptions, Resolver};
 use oxc_span::SourceType;
 use rustc_hash::{FxHashMap, FxHashSet};
@@ -225,13 +226,13 @@ impl Graph {
     fn read(&self, path: &Path) -> Option<Module> {
         let source_type = SourceType::from_path(path).ok()?;
         let source = fs::read_to_string(path).ok()?;
-        crate::collect::depth::on_stack(&source, || self.module(path, &source, source_type)).flatten()
+        crate::collect::stack::on_stack(&source, || self.module(path, &source, source_type))
     }
 
-    /// What `source`, the text of the module at `path`, exports, if it parses.
-    fn module(&self, path: &Path, source: &str, source_type: SourceType) -> Option<Module> {
+    /// What `source`, the text of the module at `path`, exports.
+    fn module(&self, path: &Path, source: &str, source_type: SourceType) -> Module {
         let allocator = Allocator::default();
-        let parsed = crate::collect::parse(&allocator, source, source_type).ok()?;
+        let parsed = Parser::new(&allocator, source, source_type).parse();
         let dir = path.parent().expect("a file is in a folder");
         let resolve =
             |specifier: &StringLiteral| specifier.value.as_str().and_then(|s| resolve(&self.resolver, dir, s));
@@ -291,7 +292,7 @@ impl Graph {
                 _ => {}
             }
         }
-        Some(module)
+        module
     }
 }
 
