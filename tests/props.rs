@@ -2268,6 +2268,21 @@ fn tsconfig_line_comments_end_at_a_lone_carriage_return() {
     assert!(api.is_ok(), "{:?}", api.err());
 }
 
+/// `export *` passes a name wanted of its module on to the module it names, but never `default`,
+/// so a default export behind it isn't reached. The property above only meets these by chance.
+#[test]
+fn export_star_passes_on_wanted_names_but_not_default() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    write(root, "package.json", r#"{ "main": "./index.ts" }"#);
+    write(root, "index.ts", "export { f, default as d } from './m.js';\n");
+    write(root, "m.ts", "export * from './n.js';\n");
+    write(root, "n.ts", "export function f() {}\nexport function g() {}\nexport default function dn() {}\n");
+    let api = docov::public::Api::load(root, &[]).unwrap();
+    let reached: Vec<_> = api.reach(&root.join("n.ts")).into_iter().flatten().collect();
+    assert_eq!(reached, ["f"]);
+}
+
 /// The public scope's load fails without a package.json, or with one that isn't JSON, and from
 /// the command line its errors exit 2, while a package it can load is counted.
 #[hegel::test(test_cases = 5)]
