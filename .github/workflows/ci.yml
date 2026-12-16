@@ -141,7 +141,9 @@ jobs:
         if: ${{ !cancelled() }}
         with:
           name: coverage-${{ matrix.os }}
-          path: coverage/*.lcov
+          path: |
+            coverage/*.lcov
+            coverage/*.json
           if-no-files-found: ignore
 
   # The GitHub Action (action.yml) on a small documented module, running this commit's docov through
@@ -238,6 +240,44 @@ jobs:
   # The one check for branch protection to require, failing when any job above failed or was
   # cancelled, so adding or renaming a job doesn't change what's required. It always runs: branch
   # protection takes a skipped check as a pass.
+  # On a push to main, the whole suite's line and function coverage from the Linux coverage run,
+  # committed to the stats-data branch as an istanbul json-summary, which cutenode.io's stats read.
+  # The branch's history is the trend. Rust's stable coverage has no branch counts, so the summary
+  # leaves them out.
+  stats-data:
+    if: ${{ github.event_name == 'push' }}
+    needs: coverage
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # One at a time, so two pushes never race to the branch.
+    concurrency:
+      group: stats-data
+      cancel-in-progress: false
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: coverage-ubuntu-latest
+          path: ${{ runner.temp }}/coverage
+      - run: |
+          mkdir stats-data
+          jq '.data[0].totals | {total: {
+            lines: {total: .lines.count, covered: .lines.covered, pct: .lines.percent},
+            functions: {total: .functions.count, covered: .functions.covered, pct: .functions.percent}
+          }}' "$RUNNER_TEMP/coverage/suite.json" > stats-data/coverage-summary.json
+      - uses: JamesIves/github-pages-deploy-action@fa24774553152dd7873cd16ebd8d959b010c5445 # v4.9.0
+        with:
+          branch: stats-data
+          folder: stats-data
+          # Keeps the files a later run doesn't write.
+          clean: false
+          force: false
+          commit-message: coverage for ${{ github.sha }}
+
   ci:
     if: ${{ always() }}
     needs: [lint, coverage, action, msrv, launcher-lts]
