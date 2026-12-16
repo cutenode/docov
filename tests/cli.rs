@@ -1126,3 +1126,42 @@ fn tsdoc_syntax_writes_tsdoc_stubs() {
         "/**\n * TODO\n * @packageDocumentation\n */\n/**\n * TODO\n * @typeParam T -\n * @param a -\n * @returns\n */\nexport function f<T>(a: T) { return a; }\n"
     );
 }
+
+/// A report of thousands of lines and findings comes out whole and in order, plain or colored: the
+/// colored one is the plain one with its items dim, each percentage under the threshold red and the
+/// rest as it is, and the findings on stderr are the same either way.
+#[test]
+fn a_big_report_comes_out_whole_plain_or_colored() {
+    let dir = tempfile::tempdir().unwrap();
+    let (files, functions) = (150, 10);
+    // One file over the threshold, listed first.
+    fs::write(dir.path().join("all.ts"), "/** A. */\nexport function a() {}\n").unwrap();
+    let (mut report, mut findings) = (" 100.0%  1/1  all.ts\n".to_owned(), String::new());
+    for f in 0..files {
+        let name = format!("f{f:03}.ts");
+        let mut source = String::new();
+        report += &format!("  50.0%  {functions}/{}  {name}\n", 2 * functions);
+        for k in 0..functions {
+            source += &format!("/** D. */\nexport function d{k}(x) {{}}\nexport function u{k}(x) {{}}\n");
+            report += &format!("         {name}:{}:1  function u{k}\n", 3 * k + 3);
+            findings += &format!("docov: {name}:{}:1: require-param: missing @param for `x`\n", 3 * k + 1);
+        }
+        fs::write(dir.path().join(name), source).unwrap();
+    }
+    report += &format!("  50.0%  {}/{}  total\n", files * functions + 1, 2 * files * functions + 1);
+    findings += "docov: 50.0% documented, under the 60% threshold\n";
+
+    let args = ["--rule", "require-param=warn", "--threshold", "60", "--color"];
+    let (code, plain, err) = docov(dir.path(), &[&args[..], &["never"]].concat());
+    assert_eq!((code, plain.as_str(), err.as_str()), (1, report.as_str(), findings.as_str()));
+    let colored: String = report
+        .lines()
+        .map(|line| match line.strip_prefix("  50.0%") {
+            Some(rest) => format!("\x1b[31m  50.0%\x1b[0m{rest}\n"),
+            None if line.starts_with("         ") => format!("\x1b[2m{line}\x1b[0m\n"),
+            None => format!("{line}\n"),
+        })
+        .collect();
+    let (code, out, err) = docov(dir.path(), &[&args[..], &["always"]].concat());
+    assert_eq!((code, out.as_str(), err.as_str()), (1, colored.as_str(), findings.as_str()));
+}

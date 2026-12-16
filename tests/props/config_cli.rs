@@ -970,6 +970,32 @@ fn color_marks_items_and_what_is_under_the_threshold(tc: TestCase) {
     assert!(std::io::Write::flush(&mut styled).is_err());
 }
 
+/// Coloring a report takes time in step with its size: four times the lines take about four times
+/// as long, where redoing the rest of the report at each line took sixteen. Not a property: a
+/// timing that fails once would be replayed and fail again on a busy machine. The sizes take turns
+/// over five rounds and each keeps its best, so a busy stretch slows both, and the bound leaves
+/// room for noise.
+#[test]
+fn color_takes_time_in_step_with_the_report() {
+    let text = |lines: usize| -> String {
+        let line = |i| format!("  50.0%  1/2  {i}.ts\n         {i}.ts:1:1  function f\n");
+        (0..lines / 2).map(line).collect()
+    };
+    let time = |text: &str| {
+        let mut out = Vec::new();
+        let start = std::time::Instant::now();
+        std::io::Write::write_all(&mut color::Styled::new(&mut out, Some(60.0)), text.as_bytes()).unwrap();
+        start.elapsed()
+    };
+    let (small, big) = (text(10_000), text(40_000));
+    let (mut fast, mut slow) = (Duration::MAX, Duration::MAX);
+    for _ in 0..5 {
+        fast = fast.min(time(&small));
+        slow = slow.min(time(&big));
+    }
+    assert!(slow < fast * 10, "{fast:?} for 10,000 lines, {slow:?} for 40,000");
+}
+
 /// `--color always` colors the text report, `--color never` and `NO_COLOR` don't, and `auto`
 /// doesn't when stdout isn't a terminal, as it isn't here.
 #[hegel::test(test_cases = 2)]

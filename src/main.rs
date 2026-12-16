@@ -85,36 +85,51 @@ fn main() -> ExitCode {
         }
         return ExitCode::SUCCESS;
     }
+    // Every message goes through one buffer, which `exit` flushes: a scan can find tens of
+    // thousands of things, and unbuffered stderr writes each line on its own. It isn't locked, so
+    // a scan's threads can still print a panic. A write to stderr that fails goes unreported,
+    // since stderr is where it would be reported.
+    let mut stderr = io::BufWriter::new(io::stderr());
     match cli.command {
         Some(Command::Init) => {
-            return ExitCode::from(exit(init::init(Path::new(".")).map(|threshold| {
-                eprintln!("docov: wrote docov.json, with a {threshold}% threshold");
+            let wrote = init::init(Path::new(".")).map(|threshold| {
+                let _ = writeln!(stderr, "docov: wrote docov.json, with a {threshold}% threshold");
                 true
-            })));
+            });
+            return ExitCode::from(exit(wrote, &mut stderr));
         }
-        Some(Command::Lsp) => return ExitCode::from(exit(lsp::stdio())),
+        Some(Command::Lsp) => return ExitCode::from(exit(lsp::stdio(), &mut stderr)),
         None => {}
     }
-    ExitCode::from(watch::run(watch::enabled(&matches), &mut |watched| exit(run(&cli, &matches, watched))))
+    ExitCode::from(watch::run(watch::enabled(&matches), &mut |watched| {
+        exit(run(&cli, &matches, watched, &mut stderr), &mut stderr)
+    }))
 }
 
-/// Prints `result`'s errors, and exits by it: 0 when every gate passed, 1 when one didn't, and 2
-/// on an error.
-fn exit(result: Result<bool, Vec<String>>) -> u8 {
-    match result {
+/// Prints `result`'s errors to `stderr` and flushes it, before the process exits or a watch waits
+/// for changes, and exits by it: 0 when every gate passed, 1 when one didn't, and 2 on an error.
+fn exit(result: Result<bool, Vec<String>>, stderr: &mut dyn Write) -> u8 {
+    let code = match result {
         Ok(passed) => u8::from(!passed),
         Err(errors) => {
             for error in errors {
-                eprintln!("docov: {error}");
+                let _ = writeln!(stderr, "docov: {error}");
             }
             2
         }
-    }
+    };
+    let _ = stderr.flush();
+    code
 }
 
 /// Scans and reports, and says whether every gate passed. `watched` gets the paths it scans, for
-/// `--watch`.
-fn run(cli: &Cli, matches: &clap::ArgMatches, watched: &mut Vec<PathBuf>) -> Result<bool, Vec<String>> {
+/// `--watch`. Messages go to `stderr`.
+fn run(
+    cli: &Cli,
+    matches: &clap::ArgMatches,
+    watched: &mut Vec<PathBuf>,
+    stderr: &mut dyn Write,
+) -> Result<bool, Vec<String>> {
     // The current folder, unless there are paths: no paths scan it, and a config that doesn't load
     // has none.
     *watched = vec![PathBuf::from(".")];
@@ -161,7 +176,7 @@ fn run(cli: &Cli, matches: &clap::ArgMatches, watched: &mut Vec<PathBuf>) -> Res
         None => batch::scan(&files, &settings.get::<CacheFile>().open(&config.dir))?,
     };
     if let Some(edited) = settings.edit(&reports) {
-        eprintln!("docov: {}", edited.map_err(|e| vec![e])?);
+        let _ = writeln!(stderr, "docov: {}", edited.map_err(|e| vec![e])?);
         return Ok(true);
     }
 
@@ -197,11 +212,11 @@ fn run(cli: &Cli, matches: &clap::ArgMatches, watched: &mut Vec<PathBuf>) -> Res
     };
     report::write(&outputs, &context, &mut color.stream(io::stdout().lock())).map_err(|e| vec![e])?;
     for (file, diagnostic) in report::diagnostics(&reports) {
-        eprintln!("docov: {}:{diagnostic}", file.path.display());
+        let _ = writeln!(stderr, "docov: {}:{diagnostic}", file.path.display());
     }
     if baseline.write {
         for path in plan.save_baselines(&reports).map_err(|e| vec![e])? {
-            eprintln!("docov: wrote the undocumented items to {}", path.display());
+            let _ = writeln!(stderr, "docov: wrote the undocumented items to {}", path.display());
         }
         return Ok(true);
     }
@@ -209,10 +224,10 @@ fn run(cli: &Cli, matches: &clap::ArgMatches, watched: &mut Vec<PathBuf>) -> Res
     let own = Totals::of(&plan.groups[0].members(&reports));
     let raised = settings.get::<UpdateThreshold>().update(config.path(), own);
     if let Some(raised) = raised.map_err(|e| vec![e])? {
-        eprintln!("docov: {raised}");
+        let _ = writeln!(stderr, "docov: {raised}");
     }
     for failure in &failures {
-        eprintln!("docov: {failure}");
+        let _ = writeln!(stderr, "docov: {failure}");
     }
     Ok(failures.is_empty())
 }

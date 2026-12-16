@@ -77,20 +77,24 @@ impl<'a> Styled<'a> {
         Self { out, threshold, line: Vec::new() }
     }
 
-    /// Writes one line, without its newline, and the newline.
-    fn write_line(&mut self, line: &str) -> io::Result<()> {
+    /// Adds one line, without its newline, to `styled`, colored, and the newline.
+    fn style(&self, line: &str, styled: &mut String) {
         let dim = Style::new().dimmed();
         let red = Style::new().fg_color(Some(AnsiColor::Red.into()));
         // Items are indented past the percentages.
         if line.starts_with("         ") {
-            return writeln!(self.out, "{dim}{line}{dim:#}");
+            *styled += &format!("{dim}{line}{dim:#}\n");
+            return;
         }
         // The other lines start with a percentage and `documented/total`, as `  50.0%  1/2`, which
         // are compared the way the threshold is, unrounded.
         let under = totals(line).zip(self.threshold).is_some_and(|(totals, threshold)| totals.percent() < threshold);
         match line.split_once('%') {
-            Some((percent, rest)) if under => writeln!(self.out, "{red}{percent}%{red:#}{rest}"),
-            _ => writeln!(self.out, "{line}"),
+            Some((percent, rest)) if under => *styled += &format!("{red}{percent}%{red:#}{rest}\n"),
+            _ => {
+                *styled += line;
+                styled.push('\n');
+            }
         }
     }
 }
@@ -104,12 +108,20 @@ fn totals(line: &str) -> Option<Totals> {
 }
 
 impl Write for Styled<'_> {
+    /// Writes the lines `buf` finishes to `out` in one write, and keeps the rest for the next. A
+    /// report comes as one write of tens of thousands of lines, so each byte is read once.
     fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
-        self.line.extend_from_slice(buf);
-        while let Some(end) = self.line.iter().position(|&b| b == b'\n') {
-            let line: Vec<u8> = self.line.drain(..=end).collect();
-            self.write_line(&String::from_utf8_lossy(&line[..end]))?;
+        let Some(end) = buf.iter().rposition(|&b| b == b'\n') else {
+            self.line.extend_from_slice(buf);
+            return Ok(buf.len());
+        };
+        let mut lines = std::mem::replace(&mut self.line, buf[end + 1..].to_vec());
+        lines.extend_from_slice(&buf[..end]);
+        let mut styled = String::with_capacity(lines.len());
+        for line in lines.split(|&b| b == b'\n') {
+            self.style(&String::from_utf8_lossy(line), &mut styled);
         }
+        self.out.write_all(styled.as_bytes())?;
         Ok(buf.len())
     }
 
