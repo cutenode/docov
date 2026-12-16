@@ -2,17 +2,18 @@
 //!
 //! oxc's parser recurses once for each level a file nests and has no limit of its own
 //! (<https://github.com/oxc-project/oxc/issues/21953>), so a file nested a few thousand levels deep
-//! overflows a thread's usual stack and aborts the process. [`on_stack`] parses on a stack sized
-//! for the file, which is what keeps that from happening. [`too_deep`] reads the file first,
-//! without recursing, so a file nested past [`LIMIT`] fails the scan with an error where it does,
-//! before the parser spends that stack.
+//! overflows a thread's usual stack and aborts the process. [`on_stack`] parses on a stack that
+//! holds the deepest the file could nest, read from its bytes alone, so nothing it reads wrong
+//! about the file can overflow it. That's what keeps a file from aborting docov. [`too_deep`]
+//! reads the file first, without recursing, so a file nested past [`LIMIT`] fails the scan with an
+//! error where it does, before the parser spends that stack.
 //!
 //! [`too_deep`] reads tokens and doesn't parse, so it counts what can nest: each bracket, template,
 //! JSX element and `<` that's open, the prefix operators (`!`, `typeof`, `new`, …) before an
 //! operand, and the right-associative operators and statement keywords (`=`, `=>`, `?`, `if`, …)
 //! since the last `,`, `;`, or line break that ends a statement. Where a token could be read two
 //! ways, it takes the one that counts more when it can, but a guess can still be wrong, as a `/`
-//! after a `}` can be.
+//! after a `}` can be, and then only the error it gives changes.
 
 use std::thread;
 
@@ -21,22 +22,70 @@ use oxc_span::SourceType;
 /// The most levels a file can nest. Real code stays far below it.
 pub const LIMIT: usize = 500;
 
-/// The stack [`on_stack`] gives each byte of a file: the parser has used at most 1.5 KiB a byte in a
-/// release build, and 6 KiB in a debug build and under the fuzz targets' sanitizer.
-const STACK_PER_BYTE: usize = 16 << 10;
+/// The stack the parser takes for each token that can open a level, by kind.
+struct Costs {
+    /// `(`, `[`, `{` and `` ` ``.
+    open: usize,
+    /// `<`, of type arguments, a JSX tag or a type assertion.
+    angle: usize,
+    /// `!`, `~`, `+`, `-`, `=`, `?`, `:` and `*`: prefix and right-associative operators, and labels.
+    operator: usize,
+    /// `.`, of which a namespace's dotted name nests one level each.
+    dot: usize,
+    /// Each word in [`PREFIXES`] and [`CHAIN`].
+    keyword: usize,
+}
 
-/// The most stack [`on_stack`] asks for. It's address space the thread reserves, and only the
-/// pages the parser reaches are used. It's room for any file up to 64 KiB, and in a larger one for
-/// some 170,000 levels of nesting under the sanitizer and 700,000 in a release build.
-const MAX_STACK: usize = 1 << 30;
+/// Twice and more the most each kind has taken in a release build (1.5 KiB for a tuple type's `[`,
+/// 1.3 KiB for a `<`, 0.7 KiB for an operator or a keyword, 0.25 KiB for a `.`), and in a debug build
+/// or under the fuzz targets' sanitizer (6 KiB, 4 KiB, 3.6 KiB, 3 KiB and 0.5 KiB).
+const COSTS: Costs = if cfg!(any(debug_assertions, fuzzing)) {
+    Costs { open: 12 << 10, angle: 8 << 10, operator: 6 << 10, dot: 2 << 10, keyword: 6 << 10 }
+} else {
+    Costs { open: 4 << 10, angle: 3 << 10, operator: 2 << 10, dot: 1 << 10, keyword: 2 << 10 }
+};
 
-/// Runs `parse`, which parses `source` and walks what it finds, on a thread whose stack fits however
-/// deep `source` can nest.
-pub fn on_stack<T: Send>(source: &str, parse: impl FnOnce() -> T + Send) -> T {
-    let size = source.len().saturating_mul(STACK_PER_BYTE).saturating_add(1 << 20).min(MAX_STACK);
+/// The most stack [`on_stack`] asks for. A thread reserves it as address space, and the parser
+/// only uses what it reaches. It holds the largest files in node_modules with room to spare: 5 MB
+/// of minified mermaid needs 1.9 GiB.
+const MAX_STACK: usize = 4 << 30;
+
+/// The stack the parser can take on `source` at the most, however it nests: the cost of every token
+/// in it that can open a level, read from its bytes without telling code from strings and comments,
+/// on top of 1 MiB for the walks after it.
+fn stack_for(source: &str) -> usize {
+    let bytes = source.as_bytes();
+    let (mut stack, mut at) = (1 << 20, 0);
+    while let Some(&byte) = bytes.get(at) {
+        let start = at;
+        at += 1;
+        stack += match byte {
+            b'(' | b'[' | b'{' | b'`' => COSTS.open,
+            b'<' => COSTS.angle,
+            b'!' | b'~' | b'+' | b'-' | b'=' | b'?' | b':' | b'*' => COSTS.operator,
+            b'.' => COSTS.dot,
+            _ if is_word(byte) => {
+                while bytes.get(at).copied().is_some_and(is_word) {
+                    at += 1;
+                }
+                let word = &bytes[start..at];
+                if PREFIXES.contains(&word) || CHAIN.contains(&word) { COSTS.keyword } else { 0 }
+            }
+            _ => 0,
+        };
+    }
+    stack
+}
+
+/// Runs `parse`, which parses `source` and walks what it finds, on a thread whose stack holds
+/// however deep `source` can nest. `None` when that's more than 4 GiB, or more than the
+/// system gives a thread.
+pub fn on_stack<T: Send>(source: &str, parse: impl FnOnce() -> T + Send) -> Option<T> {
+    let size = stack_for(source);
     thread::scope(|scope| {
-        let parser = thread::Builder::new().stack_size(size).spawn_scoped(scope, parse);
-        parser.expect("a thread to parse on").join().expect("the parser doesn't panic")
+        let spawn = || thread::Builder::new().stack_size(size).spawn_scoped(scope, parse).ok();
+        let parser = (size <= MAX_STACK).then(spawn).flatten()?;
+        Some(parser.join().expect("the parser doesn't panic"))
     })
 }
 

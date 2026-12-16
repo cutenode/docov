@@ -309,7 +309,8 @@ fn collect<T: Send>(
     finish: impl FnOnce(Collected<'_>) -> T + Send,
 ) -> Result<T, SyntaxError> {
     // The walks after the parse recurse as deep as it does.
-    depth::on_stack(source, || collect_here(source, source_type, rules, path, skips, finish))
+    let collected = depth::on_stack(source, || collect_here(source, source_type, rules, path, skips, finish));
+    collected.unwrap_or_else(|| Err(SyntaxError { offset: 0, message: "Too large to parse safely".into() }))
 }
 
 /// [`collect`], on the stack it's on.

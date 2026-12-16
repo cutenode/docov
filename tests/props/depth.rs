@@ -189,6 +189,17 @@ fn a_name_or_an_unended_quote_hides_no_nesting(tc: TestCase) {
     assert!(at.is_some_and(|at| at >= before.len()), "{source:.40}: {at:?}");
 }
 
+/// A file with more that could nest than the most stack docov asks for holds fails the scan at its
+/// start, without parsing, whatever its tokens are.
+#[hegel::test(test_cases = 5)]
+fn a_file_that_could_nest_past_the_stack_fails_closed(tc: TestCase) {
+    let token = tc.draw(gs::sampled_from(vec!["()", "[]", "{}", "``", "<a/>"]));
+    let n = tc.draw(gs::integers::<usize>().min_value(1_100_000).max_value(1_200_000));
+    let source = format!("x = [{}];\n", token.repeat(n));
+    let error = scan(&source, SourceType::tsx(), &Scope::All.into()).unwrap_err();
+    assert_eq!((error.offset, error.message.as_str()), (0, "Too large to parse safely"));
+}
+
 /// A closer with nothing of its kind open closes nothing, so it hides none of the nesting after it.
 #[hegel::test(test_cases = 50)]
 fn a_stray_closer_hides_no_nesting(tc: TestCase) {

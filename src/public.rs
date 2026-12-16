@@ -225,7 +225,7 @@ impl Graph {
     fn read(&self, path: &Path) -> Option<Module> {
         let source_type = SourceType::from_path(path).ok()?;
         let source = fs::read_to_string(path).ok()?;
-        crate::collect::depth::on_stack(&source, || self.module(path, &source, source_type))
+        crate::collect::depth::on_stack(&source, || self.module(path, &source, source_type)).flatten()
     }
 
     /// What `source`, the text of the module at `path`, exports, if it parses.

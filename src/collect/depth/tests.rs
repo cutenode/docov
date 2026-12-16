@@ -130,13 +130,41 @@ fn a_keyword_used_as_a_name_divides() {
     assert_eq!(missed, [""; 0]);
 }
 
-/// What the depth reads wrong still parses, on a stack sized for the file: here a `/` after a `}`
-/// starts a regex, which it reads as dividing, so the quote in the regex hides the rest of the line.
-#[test]
-fn the_parser_has_the_stack_for_what_the_depth_misses() {
-    let source = format!("function f() {{}}\n/'/; x = {}; '';\n", nested("[", "", "]", 20_000));
+/// Nesting `n` levels deep that [`too_deep`] doesn't see, after `lead`: a `/` there starts a regex,
+/// which it reads as dividing, so the quote in the regex hides the rest of the line.
+fn hidden(lead: &str, n: usize) -> String {
+    format!("{lead} /'/; x = {}; '';\n", nested("(", "1", ")", n))
+}
+
+/// What [`too_deep`] doesn't see still parses, on a stack that holds it.
+fn parses_hidden(lead: &str, close: &str) {
+    let source = format!("{}{close}", hidden(lead, 20_000));
     assert_eq!(too_deep(&source, SourceType::cjs()), None);
     assert_eq!(scan(&source, SourceType::cjs(), &Rules::default()).unwrap(), []);
+}
+
+#[test]
+fn nesting_hidden_after_a_block_parses() {
+    parses_hidden("function f() {}\n", "");
+}
+
+#[test]
+fn nesting_hidden_after_yield_parses() {
+    parses_hidden("function* g() { yield", "}");
+}
+
+#[test]
+fn nesting_hidden_after_await_parses() {
+    parses_hidden("async function g() { await", "}");
+}
+
+/// A file that could nest deeper than the most stack docov asks for fails the scan without
+/// parsing, however the nesting is hidden.
+#[test]
+fn a_file_that_could_nest_past_the_stack_fails_closed() {
+    let source = hidden("function f() {}\n", 1_100_000);
+    let error = scan(&source, SourceType::cjs(), &Rules::default()).unwrap_err();
+    assert_eq!((error.offset, error.message.as_str()), (0, "Too large to parse safely"));
 }
 
 /// A `<` in TSX is a tag only where an operand starts, and TypeScript's `<T,>` and
