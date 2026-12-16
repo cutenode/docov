@@ -208,6 +208,46 @@ export interface I {
     );
 }
 
+/// An object literal's methods and accessors count as methods, as do its function-valued
+/// properties.
+#[test]
+fn tagged_object_methods_count() {
+    let source = "
+/** @namespace */
+export const N = {
+    a: function () {},
+    b: () => 1,
+    /** c */
+    c() {},
+    get d() { return 1; },
+    e: 1,
+    ...rest,
+};
+";
+    let rules = Rules { members: crate::feature::members::Members::All, ..Rules::default() };
+    let items: Vec<_> =
+        scan(source, SourceType::ts(), &rules).unwrap().into_iter().map(|i| (i.name, i.kind, i.documented)).collect();
+    assert_eq!(
+        items,
+        [
+            item("N", Kind::Variable, true),
+            item("N.a", Kind::Method, false),
+            item("N.b", Kind::Method, false),
+            item("N.c", Kind::Method, true),
+            item("N.d", Kind::Method, false),
+            item("N.e", Kind::Property, false),
+        ]
+    );
+}
+
+/// A `@param` name can start the next line, past its `*`, and a tag with no name gives none.
+#[test]
+fn param_names_can_start_the_next_line() {
+    let text = "\n * @param {string}\n *   foo The foo.\n * @param\n * * x\n * @param\n * @returns Nothing.\n ";
+    let doc = JSDoc::new(text, Span::new(0, u32::try_from(text.len()).unwrap()));
+    assert_eq!(doc::param_names(&doc).map(|(name, _)| name).collect::<Vec<_>>(), ["foo"]);
+}
+
 #[test]
 fn overload_signatures_count_and_their_implementation_does_not() {
     let source = "

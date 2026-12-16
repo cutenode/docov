@@ -151,8 +151,9 @@ pub(crate) fn param_names<'a>(doc: &JSDoc<'a>) -> impl Iterator<Item = (&'a str,
     tags.filter_map(name).map(|name| (name.parsed(), name.span.start))
 }
 
-/// The name a tag like `@param` gives, past its type, if it gives one. oxc_jsdoc reads a tag's text
-/// up to the next tag, so a tag with nothing on its line takes the next line's `*` as its name.
+/// The name a tag like `@param` gives, past its type, if it gives one. oxc_jsdoc finds it on the
+/// tag's line or, past the `*` that starts it, the next one, as eslint-plugin-jsdoc does. A second
+/// `*` there (`@param\n * * x`) still comes back as the name, and isn't one.
 pub(crate) fn name<'a>(tag: &JSDocTag<'a>) -> Option<JSDocTagTypeNamePart<'a>> {
     tag.type_name_comment().1.filter(|name| name.parsed() != "*")
 }

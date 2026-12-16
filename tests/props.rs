@@ -1891,7 +1891,11 @@ fn every_member_counts_when_asked(tc: TestCase) {
                 ("enum", _) => (format!("{key},"), Kind::Property),
                 ("type", 2) => (format!("{key}(): void;"), Kind::Method),
                 ("type", _) => (format!("{key}: number;"), Kind::Property),
-                (_, 2) => (format!("{key}() {{}},"), Kind::Method),
+                // A method, or a property holding a function, which oxc parses apart.
+                (_, 2) => {
+                    let method = tc.draw(gs::sampled_from(vec!["() {}", ": function () {}", ": () => 1"]));
+                    (format!("{key}{method},"), Kind::Method)
+                }
                 _ => (format!("{key}: 1,"), Kind::Property),
             };
             let documented = own || (parent_doc && listed.contains(&key));
