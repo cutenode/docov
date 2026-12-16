@@ -25,6 +25,8 @@ exclude = [
 
 [lints.rust]
 missing_docs = "warn"
+# cargo-fuzz builds with `--cfg fuzzing`.
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(fuzzing)"] }
 
 [lints.clippy]
 cargo_common_metadata = "warn"

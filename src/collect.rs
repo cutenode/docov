@@ -9,6 +9,7 @@ mod facts;
 mod ignore;
 mod rules;
 mod shape;
+pub mod stack;
 mod stub;
 
 use oxc_allocator::Allocator;
@@ -287,7 +288,21 @@ impl Collected<'_> {
 
 /// Parses and collects `source`, from the file at `path` if it's from one, keeping what it passes
 /// over when `skips` is on, and hands what it found to `finish`.
-fn collect<T>(
+fn collect<T: Send>(
+    source: &str,
+    source_type: SourceType,
+    rules: &Rules,
+    path: Option<&Path>,
+    skips: bool,
+    finish: impl FnOnce(Collected<'_>) -> T + Send,
+) -> Result<T, SyntaxError> {
+    // The walks after the parse recurse as deep as it does.
+    let collected = stack::on_stack(source, || collect_here(source, source_type, rules, path, skips, finish));
+    collected.unwrap_or_else(|| Err(SyntaxError { offset: 0, message: "Too large to parse safely".into() }))
+}
+
+/// [`collect`], on the stack it's on.
+fn collect_here<T>(
     source: &str,
     source_type: SourceType,
     rules: &Rules,
@@ -833,7 +848,7 @@ impl<'s> Collector<'s> {
             let found = self.member(site, start, (owner, &key), kind, parent);
             found.params = method.map(|m| params(&m.params));
             found.shape = method.map_or_else(Shape::default, |m| {
-                Shape::function(m.type_parameters.as_deref(), m.return_type.as_deref(), None)
+                Shape::function(m.type_parameters.as_deref(), m.return_type.as_deref(), None, false)
             });
         }
     }

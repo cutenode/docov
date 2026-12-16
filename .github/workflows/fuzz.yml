@@ -69,8 +69,9 @@ jobs:
           restore-keys: fuzz-corpus-${{ matrix.target }}-
       # The scan target also starts from the test fixtures, whose first byte picks the language, and
       # from fuzz/regressions/scan, inputs that took oxc_parser before 0.160 exponential time
-      # (https://github.com/oxc-project/oxc/issues/27637). An input that runs past the timeout fails
-      # the job like a panic does.
+      # (https://github.com/oxc-project/oxc/issues/27637) or nested deep enough to overflow its stack
+      # (https://github.com/cutenode/docov/issues/81). An input that runs past the timeout fails the
+      # job like a panic does.
       - run: |
           mkdir -p "fuzz/corpus/$TARGET"
           seeds=()

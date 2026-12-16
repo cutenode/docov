@@ -1,6 +1,11 @@
 //! `--threads`: how many files to scan at once.
 
-use crate::feature::{Entry, Feature, NoKeys};
+use rayon::ThreadPoolBuilder;
+
+use crate::{
+    collect::stack::{SCANNING_STACK, scans_here},
+    feature::{Entry, Feature, NoKeys},
+};
 
 pub(crate) fn entry() -> Entry {
     Entry::of::<Threads>()
@@ -33,12 +38,15 @@ impl Feature for Threads {
 }
 
 impl Threads {
-    /// Sizes the pool that scans files. rayon makes its pool once, so only a process's first call
-    /// does anything, and only before the first scan.
+    /// Makes the pool that scans files, with a stack that most files parse on without a thread of
+    /// their own. rayon makes its pool once, so only a process's first call does anything, and
+    /// only before the first scan.
     pub fn apply(self) {
+        let mut pool = ThreadPoolBuilder::new().stack_size(SCANNING_STACK).start_handler(|_| scans_here());
         if let Some(threads) = self.0 {
-            // It fails only once the pool is made, which leaves it as it was.
-            let _ = rayon::ThreadPoolBuilder::new().num_threads(threads).build_global();
+            pool = pool.num_threads(threads);
         }
+        // It fails only once the pool is made, which leaves it as it was.
+        let _ = pool.build_global();
     }
 }

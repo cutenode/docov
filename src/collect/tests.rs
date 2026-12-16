@@ -494,6 +494,19 @@ fn findings(source: &str, syntax: Syntax) -> Vec<(usize, &'static str, String)> 
     items.flat_map(|i| i.facts.diagnostics).map(|d| (d.line, d.rule, d.message)).collect()
 }
 
+/// A chain the parser builds in a loop nests as deep as it's long, so a body's walk goes down it in
+/// a loop: a generator's finds a `yield` at its bottom, and a function's skips its expressions.
+#[test]
+fn a_long_chain_in_a_body_is_walked_in_a_loop() {
+    let chain = " + a".repeat(200_000);
+    let source = format!(
+        "/** Docs. */\nexport function* g() {{ (yield 1){chain}; }}\n/** Docs. */\nexport function f() {{ return 1{chain}; }}\n"
+    );
+    let missing = |line, tag: &str| (line, format!("require-{tag}"), format!("missing @{tag}"));
+    let found: Vec<_> = findings(&source, Syntax::Jsdoc).into_iter().map(|(l, r, m)| (l, r.to_owned(), m)).collect();
+    assert_eq!(found, [missing(1, "yields"), missing(3, "returns")]);
+}
+
 #[test]
 fn type_params_name_type_parameters() {
     let source = "
