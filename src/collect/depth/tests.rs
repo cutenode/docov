@@ -158,11 +158,39 @@ fn nesting_hidden_after_await_parses() {
     parses_hidden("async function g() { await", "}");
 }
 
+/// The whitespace JavaScript reads past ASCII.
+const SPACES: [char; 5] = ['\u{a0}', '\u{feff}', '\u{2028}', '\u{2029}', '\u{3000}'];
+
+/// Whitespace past ASCII separates keywords as a space does, so a chain of them counts.
+#[test]
+fn unicode_whitespace_separates_keywords() {
+    let missed: Vec<_> = SPACES
+        .into_iter()
+        .filter(|space| {
+            let source = format!("x = {}X;\n", format!("new{space}").repeat(LIMIT + 1));
+            let error = scan(&source, SourceType::cjs(), &Rules::default()).err();
+            error.is_none_or(|error| error.message != "Nested more than 500 levels deep")
+        })
+        .collect();
+    assert_eq!(missed, ['\0'; 0]);
+}
+
+/// Keywords chained across whitespace past ASCII, where [`too_deep`] doesn't see them, still
+/// parse: the stack counts their bytes, not their words.
+#[test]
+fn keywords_hidden_across_unicode_whitespace_parse() {
+    for space in SPACES {
+        let source = format!("function f() {{}}\n/'/; x = {}X; '';\n", format!("new{space}").repeat(20_000));
+        assert_eq!(too_deep(&source, SourceType::cjs()), None, "{space:?}");
+        assert_eq!(scan(&source, SourceType::cjs(), &Rules::default()).unwrap(), [], "{space:?}");
+    }
+}
+
 /// A file that could nest deeper than the most stack docov asks for fails the scan without
 /// parsing, however the nesting is hidden.
 #[test]
 fn a_file_that_could_nest_past_the_stack_fails_closed() {
-    let source = hidden("function f() {}\n", 1_100_000);
+    let source = hidden("function f() {}\n", 2_000_000);
     let error = scan(&source, SourceType::cjs(), &Rules::default()).unwrap_err();
     assert_eq!((error.offset, error.message.as_str()), (0, "Too large to parse safely"));
 }

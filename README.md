@@ -40,7 +40,7 @@ $ docov --threshold 80
 docov: 55.6% documented, under the 80% threshold
 ```
 
-docov exits 0 when every gate passes (or there isn't one), 1 when one fails, and 2 when a file doesn't parse or the config or a path can't be read. Every file has to parse, since a partial one would undercount. A file nested more than 500 levels deep counts as one that doesn't: real code stays far below that, and the parser's stack grows with each level. So does one too large to parse within a 4 GiB stack, which is more than twice what 5 MB of minified code needs.
+docov exits 0 when every gate passes (or there isn't one), 1 when one fails, and 2 when a file doesn't parse or the config or a path can't be read. Every file has to parse, since a partial one would undercount. A file nested more than 500 levels deep counts as one that doesn't: real code stays far below that, and the parser's stack grows with each level. So does one too large to parse within an 8 GiB stack, which holds 5 MB of minified code.
 
 To see why an item counts or doesn't, ask about its file:
 

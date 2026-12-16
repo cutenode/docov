@@ -13,7 +13,8 @@ use oxc_span::SourceType;
 
 /// Statements that nest a little, with every kind of token the depth reads, valid TypeScript and
 /// TSX both.
-const FLAT: [&str; 31] = [
+const FLAT: [&str; 32] = [
+    "x = typeof\u{a0}y;\u{2028}x = \u{540d}\u{524d}\u{feff};\n",
     "// a ((\n",
     "/* [[\n */ /* ( */\n",
     "x = '((' + \"[[\" + 'a\\'b' + 'c]d';\n",
@@ -81,7 +82,8 @@ impl Place {
 
 /// Ways to nest, each a level or more each time: where, what opens it, what's innermost, what
 /// closes it, and whether only TSX has it.
-const NESTING: [(Place, &str, &str, &str, bool); 30] = [
+const NESTING: [(Place, &str, &str, &str, bool); 31] = [
+    (Place::Value, "new\u{a0}", "F", "", false),
     (Place::Value, "[", "1", "]", false),
     (Place::Value, "(", "1", ")", false),
     (Place::Value, "{a: ", "1", "}", false),
@@ -194,10 +196,19 @@ fn a_name_or_an_unended_quote_hides_no_nesting(tc: TestCase) {
 #[hegel::test(test_cases = 5)]
 fn a_file_that_could_nest_past_the_stack_fails_closed(tc: TestCase) {
     let token = tc.draw(gs::sampled_from(vec!["()", "[]", "{}", "``", "<a/>"]));
-    let n = tc.draw(gs::integers::<usize>().min_value(1_100_000).max_value(1_200_000));
+    let n = tc.draw(gs::integers::<usize>().min_value(2_000_000).max_value(2_100_000));
     let source = format!("x = [{}];\n", token.repeat(n));
     let error = scan(&source, SourceType::tsx(), &Scope::All.into()).unwrap_err();
     assert_eq!((error.offset, error.message.as_str()), (0, "Too large to parse safely"));
+}
+
+/// JSX nested in its children opens a level for each element, and the scan fails at the tag that
+/// passes the limit.
+#[hegel::test(test_cases = 20)]
+fn jsx_children_fail_where_they_pass_the_limit(tc: TestCase) {
+    let parens = tc.draw(gs::integers::<usize>().max_value(3));
+    let source = format!("{}{}", "(".repeat(parens), "<a>".repeat(LIMIT + 1));
+    assert_eq!(too_deep(&source, SourceType::tsx()), Some(parens + 3 * (LIMIT - parens)));
 }
 
 /// A closer with nothing of its kind open closes nothing, so it hides none of the nesting after it.

@@ -22,7 +22,15 @@ use oxc_span::SourceType;
 /// The most levels a file can nest. Real code stays far below it.
 pub const LIMIT: usize = 500;
 
-/// The stack the parser takes for each token that can open a level, by kind.
+/// The stack the parser takes for a level of nesting, charged to the bytes that begin it.
+///
+/// Every level the parser recurses for begins at a token. A punctuator that can begin one is
+/// charged by its kind below. Otherwise it's a keyword (`new new X`, `do do x;`, `typeof`, `await`,
+/// `yield`, …), which takes 2 bytes or more, each charged `byte` at the least, however it's spelled
+/// or whatever separates it: ASCII whitespace is the only byte charged nothing, and it begins
+/// nothing. An identifier, a literal, a string, a comment, and the other punctuators (`)`, `,`, `;`,
+/// `/`, …) begin no level, and paying for them too keeps the sum from depending on how the bytes
+/// are read.
 struct Costs {
     /// `(`, `[`, `{` and `` ` ``.
     open: usize,
@@ -32,53 +40,40 @@ struct Costs {
     operator: usize,
     /// `.`, of which a namespace's dotted name nests one level each.
     dot: usize,
-    /// Each word in [`PREFIXES`] and [`CHAIN`].
-    keyword: usize,
+    /// Any other byte but ASCII whitespace: half a keyword's level at the least.
+    byte: usize,
 }
 
-/// Twice and more the most each kind has taken in a release build (1.5 KiB for a tuple type's `[`,
-/// 1.3 KiB for a `<`, 0.7 KiB for an operator or a keyword, 0.25 KiB for a `.`), and in a debug build
-/// or under the fuzz targets' sanitizer (6 KiB, 4 KiB, 3.6 KiB, 3 KiB and 0.5 KiB).
+/// Twice and more the most each has taken in a release build (1.5 KiB for a tuple type's `[`, 1.3 KiB
+/// for a `<`, 0.7 KiB for an operator, 0.25 KiB for a `.`, 0.6 KiB for `do`'s level), and in a debug
+/// build or under the fuzz targets' sanitizer (6 KiB, 4 KiB, 3.6 KiB, 0.5 KiB, 2.3 KiB for `new`'s).
 const COSTS: Costs = if cfg!(any(debug_assertions, fuzzing)) {
-    Costs { open: 12 << 10, angle: 8 << 10, operator: 6 << 10, dot: 2 << 10, keyword: 6 << 10 }
+    Costs { open: 12 << 10, angle: 8 << 10, operator: 6 << 10, dot: 2 << 10, byte: 1536 }
 } else {
-    Costs { open: 4 << 10, angle: 3 << 10, operator: 2 << 10, dot: 1 << 10, keyword: 2 << 10 }
+    Costs { open: 4 << 10, angle: 3 << 10, operator: 2 << 10, dot: 1 << 10, byte: 768 }
 };
 
 /// The most stack [`on_stack`] asks for. A thread reserves it as address space, and the parser
-/// only uses what it reaches. It holds the largest files in node_modules with room to spare: 5 MB
-/// of minified mermaid needs 1.9 GiB.
-const MAX_STACK: usize = 4 << 30;
+/// only uses what it reaches. It holds the largest files in node_modules: 5.5 MB of minified
+/// mermaid needs 5.3 GiB.
+const MAX_STACK: usize = 8 << 30;
 
-/// The stack the parser can take on `source` at the most, however it nests: the cost of every token
-/// in it that can open a level, read from its bytes without telling code from strings and comments,
+/// The stack the parser can take on `source` at the most, however it nests, from its bytes alone,
 /// on top of 1 MiB for the walks after it.
 fn stack_for(source: &str) -> usize {
-    let bytes = source.as_bytes();
-    let (mut stack, mut at) = (1 << 20, 0);
-    while let Some(&byte) = bytes.get(at) {
-        let start = at;
-        at += 1;
-        stack += match byte {
-            b'(' | b'[' | b'{' | b'`' => COSTS.open,
-            b'<' => COSTS.angle,
-            b'!' | b'~' | b'+' | b'-' | b'=' | b'?' | b':' | b'*' => COSTS.operator,
-            b'.' => COSTS.dot,
-            _ if is_word(byte) => {
-                while bytes.get(at).copied().is_some_and(is_word) {
-                    at += 1;
-                }
-                let word = &bytes[start..at];
-                if PREFIXES.contains(&word) || CHAIN.contains(&word) { COSTS.keyword } else { 0 }
-            }
-            _ => 0,
-        };
-    }
-    stack
+    let costs = source.bytes().map(|byte| match byte {
+        b' ' | b'\t' | b'\n' | b'\r' | b'\x0b' | b'\x0c' => 0,
+        b'(' | b'[' | b'{' | b'`' => COSTS.open,
+        b'<' => COSTS.angle,
+        b'!' | b'~' | b'+' | b'-' | b'=' | b'?' | b':' | b'*' => COSTS.operator,
+        b'.' => COSTS.dot,
+        _ => COSTS.byte,
+    });
+    costs.fold(1 << 20, usize::saturating_add)
 }
 
 /// Runs `parse`, which parses `source` and walks what it finds, on a thread whose stack holds
-/// however deep `source` can nest. `None` when that's more than 4 GiB, or more than the
+/// however deep `source` can nest. `None` when that's more than 8 GiB, or more than the
 /// system gives a thread.
 pub fn on_stack<T: Send>(source: &str, parse: impl FnOnce() -> T + Send) -> Option<T> {
     let size = stack_for(source);
@@ -92,6 +87,7 @@ pub fn on_stack<T: Send>(source: &str, parse: impl FnOnce() -> T + Send) -> Opti
 /// The offset in `source` where it nests deeper than [`LIMIT`], if it does.
 pub fn too_deep(source: &str, source_type: SourceType) -> Option<usize> {
     let mut depth = Depth {
+        source,
         bytes: source.as_bytes(),
         at: 0,
         jsx: source_type.is_jsx(),
@@ -148,6 +144,7 @@ struct Level {
 }
 
 struct Depth<'s> {
+    source: &'s str,
     bytes: &'s [u8],
     at: usize,
     jsx: bool,
@@ -208,6 +205,14 @@ impl Depth<'_> {
 
     fn peek(&self, ahead: usize) -> Option<u8> {
         self.bytes.get(self.at + ahead).copied()
+    }
+
+    /// The length of the whitespace past ASCII at `at`, as JavaScript reads it (`\u{a0}`, `\u{feff}`,
+    /// `\u{2028}`, …), and whether it ends a line, when there's some.
+    fn space(&self, at: usize) -> Option<(usize, bool)> {
+        let c = self.source.get(at..).and_then(|rest| rest.chars().next())?;
+        let space = !c.is_ascii() && (c.is_whitespace() || c == '\u{feff}');
+        space.then(|| (c.len_utf8(), matches!(c, '\u{2028}' | '\u{2029}')))
     }
 
     fn top_is(&self, open: Open) -> bool {
@@ -328,6 +333,13 @@ impl Depth<'_> {
     }
 
     fn code(&mut self, byte: u8) -> Result<(), usize> {
+        if byte >= 0x80
+            && let Some((len, line)) = self.space(self.at)
+        {
+            self.at += len;
+            self.newline |= line;
+            return Ok(());
+        }
         let next = self.peek(1);
         match (byte, next) {
             (b'\n', _) => self.newline = true,
@@ -482,7 +494,11 @@ impl Depth<'_> {
 
     /// Reads the word at `start`: a name, a number or a keyword.
     fn word(&mut self, start: usize, operand: bool, ends: bool, dot: bool, before: Option<Chain>) -> Result<(), usize> {
-        while self.peek(0).is_some_and(|b| is_word(b) || b == b'.' && self.bytes[start].is_ascii_digit()) {
+        let digits = self.bytes[start].is_ascii_digit();
+        while self
+            .peek(0)
+            .is_some_and(|b| is_word(b) && (b < 0x80 || self.space(self.at).is_none()) || b == b'.' && digits)
+        {
             self.at += 1;
         }
         self.operand = true;
