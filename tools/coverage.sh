@@ -9,7 +9,7 @@ export HEGEL_DERANDOMIZE=true
 
 # cargo coverage, whose table lists any uncovered lines. With LCOV_DIR set (CI sets it, for the job
 # summary and the coverage artifact), the same run is also written to $LCOV_DIR/$1.lcov, under the
-# thresholds too, so the summary shows where it fell short.
+# thresholds too, so the summary shows where it fell short, and its totals to $LCOV_DIR/$1.json.
 coverage() {
   local name=$1 status=0
   shift
@@ -17,6 +17,7 @@ coverage() {
   if [[ -n "${LCOV_DIR:-}" ]]; then
     mkdir -p "$LCOV_DIR"
     cargo llvm-cov report --lcov --output-path "$LCOV_DIR/$name.lcov"
+    cargo llvm-cov report --json --summary-only --output-path "$LCOV_DIR/$name.json"
   fi
   return "$status"
 }
