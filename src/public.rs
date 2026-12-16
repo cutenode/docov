@@ -10,7 +10,6 @@ use std::{
 
 use oxc_allocator::Allocator;
 use oxc_ast::ast::{Declaration, ExportDefaultDeclarationKind, ImportDeclarationSpecifier, Statement, StringLiteral};
-use oxc_parser::Parser;
 use oxc_resolver::{ResolveOptions, Resolver};
 use oxc_span::SourceType;
 use rustc_hash::{FxHashMap, FxHashSet};
@@ -227,7 +226,7 @@ impl Graph {
         let source_type = SourceType::from_path(path).ok()?;
         let source = fs::read_to_string(path).ok()?;
         let allocator = Allocator::default();
-        let parsed = Parser::new(&allocator, &source, source_type).parse();
+        let parsed = crate::collect::parse(&allocator, &source, source_type).ok()?;
         let dir = path.parent().expect("a file is in a folder");
         let resolve =
             |specifier: &StringLiteral| specifier.value.as_str().and_then(|s| resolve(&self.resolver, dir, s));

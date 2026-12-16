@@ -23,6 +23,8 @@ use oxc_span::SourceType;
 mod combined;
 #[path = "props/config_cli.rs"]
 mod config_cli;
+#[path = "props/depth.rs"]
+mod depth;
 #[path = "props/fix.rs"]
 mod fix;
 #[path = "props/lsp.rs"]
@@ -2192,7 +2194,7 @@ fn the_public_scope_counts_what_entry_points_reach(tc: TestCase) {
             // What resolves to nothing, or to what isn't a module it can read.
             7 => (
                 format!(
-                    "export * from './missing{k}';\nexport {{ x{k} }} from './missing{k}';\nimport {{ z{k} }} from './missing{k}';\nexport * from './data.json';\nexport * from './latin1.js';\nexport * from '\\uD800';"
+                    "export * from './missing{k}';\nexport {{ x{k} }} from './missing{k}';\nimport {{ z{k} }} from './missing{k}';\nexport * from './data.json';\nexport * from './latin1.js';\nexport * from './deep.js';\nexport * from '\\uD800';"
                 ),
                 None,
             ),
@@ -2205,6 +2207,7 @@ fn the_public_scope_counts_what_entry_points_reach(tc: TestCase) {
     write(root, "src/index.ts", &index);
     write(root, "src/data.json", "{}");
     fs::write(root.join("src/latin1.js"), b"// caf\xe9\n").unwrap();
+    write(root, "src/deep.js", &"[".repeat(docov::collect::depth::LIMIT + 1));
 
     // How package.json names the index, the tsconfig.json that goes with it, and whether the index
     // is found.
