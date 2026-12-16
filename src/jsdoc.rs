@@ -1,7 +1,7 @@
 //! jsdoc.json: the files jsdoc documents, for docov to scan the same ones.
 
 use std::{
-    env, fs,
+    fs,
     path::{Path, PathBuf},
 };
 
@@ -54,10 +54,10 @@ impl PartialEq for Patterns {
 }
 
 impl Patterns {
-    /// Whether the file at `path` is documented, tested the way jsdoc does, on its absolute path.
-    pub fn keep(&self, path: &Path) -> bool {
-        // The current folder is gone only if a scan can't find anything anyway.
-        let path = env::current_dir().unwrap_or_default().join(path);
+    /// Whether the file at `path` is documented, tested the way jsdoc does, on its absolute path
+    /// from `here`, the current folder.
+    pub fn keep(&self, here: &Path, path: &Path) -> bool {
+        let path = here.join(path);
         let path = path.to_string_lossy();
         self.include.as_ref().is_none_or(|r| r.is_match(&path))
             && !self.exclude.as_ref().is_some_and(|r| r.is_match(&path))

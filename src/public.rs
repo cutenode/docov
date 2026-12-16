@@ -45,11 +45,13 @@ impl Api {
         let text = fs::read_to_string(&package).map_err(|e| fail(&e))?;
         let manifest: Value = serde_json::from_str(&text).map_err(|e| fail(&e))?;
         let root = package.parent().expect("a file is in a folder");
+        // The resolver starts from the real folder, and every path it finds after is real.
+        let real = dunce::canonicalize(Path::new(".").join(root)).unwrap_or_default();
         let resolver = Resolver::new(options());
         let layout = Layout::read(root);
         let (mut entries, mut errors) = (Vec::new(), Vec::new());
         for target in targets(&manifest) {
-            match layout.source(&resolver, root, &target) {
+            match layout.source(&resolver, &real, &target) {
                 Some(entry) => entries.push(entry),
                 None => errors.push(format!("{}: entry point {target} has no source file", package.display())),
             }
@@ -291,9 +293,10 @@ impl Graph {
     }
 }
 
-/// The file `specifier` names from `dir`, found the way a resolver finds it, by its real path.
+/// The file `specifier` names from `dir`, a real path, found the way a resolver finds it, by its
+/// real path. The resolver follows symlinks itself, and keeps what it found for the next lookup.
 fn resolve(resolver: &Resolver, dir: &Path, specifier: &str) -> Option<PathBuf> {
-    resolver.resolve(dir, specifier).ok().and_then(|resolved| dunce::canonicalize(resolved.path()).ok())
+    resolver.resolve(dir, specifier).ok().map(oxc_resolver::Resolution::into_path_buf)
 }
 
 /// What's wanted of a module for a name imported or exported from it.

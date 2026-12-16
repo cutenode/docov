@@ -3,6 +3,7 @@
 //! oxlint's nested configs work.
 
 use std::{
+    env,
     path::{Path, PathBuf},
     sync::Arc,
 };
@@ -138,7 +139,9 @@ impl Plan {
         matches: &ArgMatches,
         mut files: Vec<PathBuf>,
     ) -> Result<Self, String> {
-        files.retain(|file| root.patterns.keep(file));
+        // The current folder is gone only if a scan can't find anything anyway.
+        let here = env::current_dir().unwrap_or_default();
+        files.retain(|file| root.patterns.keep(&here, file));
         let flagged = Scope::flag(matches).is_some();
         if !settings.get::<Nested>().0 {
             return Ok(Self { groups: vec![Group::new(None, root, settings, root, files, flagged)?] });
