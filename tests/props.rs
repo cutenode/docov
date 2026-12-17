@@ -2272,6 +2272,35 @@ fn tsconfig_line_comments_end_at_a_lone_carriage_return() {
     assert!(api.is_ok(), "{:?}", api.err());
 }
 
+/// The public scope reaches a file however a scanned path names it: by its own path, through a
+/// folder that's a link, or by a link to it. A file it doesn't reach stays unreached, as does a
+/// folder.
+#[test]
+fn the_public_scope_reaches_files_through_links() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    write(root, "package.json", r#"{ "main": "./src/index.ts" }"#);
+    write(root, "src/index.ts", "export function a() {}\n");
+    write(root, "src/other.ts", "export function b() {}\n");
+    let (reached, unreached) = (vec!["src/index.ts", "src/../src/index.ts"], vec!["src/other.ts", "src/.."]);
+    // Making a link on Windows takes a privilege a test can't count on.
+    #[cfg(unix)]
+    let (reached, unreached) = {
+        std::os::unix::fs::symlink(root.join("src"), root.join("linked")).unwrap();
+        std::os::unix::fs::symlink(root.join("src/index.ts"), root.join("index.ts")).unwrap();
+        ([reached, vec!["linked/index.ts", "index.ts"]].concat(), [unreached, vec!["linked/other.ts"]].concat())
+    };
+    let api = docov::public::Api::load(root, &[]).unwrap();
+    let names =
+        |path: &str| api.reach(&root.join(path)).map(|names| names.iter().map(String::as_str).collect::<Vec<_>>());
+    for path in reached {
+        assert_eq!(names(path), Some(vec!["a"]), "{path}");
+    }
+    for path in unreached {
+        assert_eq!(names(path), None, "{path}");
+    }
+}
+
 /// `export *` passes a name wanted of its module on to the module it names, but never `default`,
 /// so a default export behind it isn't reached. The property above only meets these by chance.
 #[test]
