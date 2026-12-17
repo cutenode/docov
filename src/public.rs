@@ -6,6 +6,7 @@
 use std::{
     fs,
     path::{Path, PathBuf},
+    sync::RwLock,
 };
 
 use oxc_allocator::Allocator;
@@ -21,12 +22,30 @@ use serde_json::Value;
 pub struct Api {
     files: FxHashMap<PathBuf, FxHashSet<String>>,
     sources: Vec<PathBuf>,
+    /// Each folder [`Api::reach`] was asked about, as it was named, and its real path, if it has one.
+    dirs: RwLock<FxHashMap<PathBuf, Option<PathBuf>>>,
 }
 
 impl Api {
     /// The local names the entry points reach in the file at `path`, if they reach it at all.
+    /// Most files are found by their folder's real path, which is looked up once per folder; the
+    /// rest (a file that's a link, say) by their own.
     pub fn reach(&self, path: &Path) -> Option<&FxHashSet<String>> {
-        dunce::canonicalize(path).ok().and_then(|path| self.files.get(&path))
+        let real =
+            path.parent().zip(path.file_name()).and_then(|(dir, name)| self.real_dir(dir).map(|dir| dir.join(name)));
+        real.and_then(|real| self.files.get(&real))
+            .or_else(|| dunce::canonicalize(path).ok().and_then(|path| self.files.get(&path)))
+    }
+
+    /// The real path of `dir`, a folder as a scanned path names it.
+    fn real_dir(&self, dir: &Path) -> Option<PathBuf> {
+        let known = self.dirs.read().expect("nothing panics holding it").get(dir).cloned();
+        known.unwrap_or_else(|| {
+            // `a.ts` is in the folder "".
+            let real = dunce::canonicalize(Path::new(".").join(dir)).ok();
+            self.dirs.write().expect("nothing panics holding it").insert(dir.to_owned(), real.clone());
+            real
+        })
     }
 
     /// What it was read from: package.json, the tsconfig.json beside it (there or not), each
@@ -66,7 +85,7 @@ impl Api {
         sources.extend(graph.modules.keys().cloned().chain(folders));
         sources.sort();
         sources.dedup();
-        Ok(Self { files: graph.files, sources })
+        Ok(Self { files: graph.files, sources, dirs: RwLock::default() })
     }
 }
 
