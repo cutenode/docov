@@ -240,6 +240,21 @@ export const N = {
     );
 }
 
+/// Without `@enum`, `@namespace` or `@lends`, an object literal's properties aren't members, with a
+/// block or without one.
+#[test]
+fn untagged_object_members_do_not_count() {
+    let source = "
+/** P */
+export const P = { a() {}, b: 1 };
+export const Q = { c: 1 };
+";
+    let rules = Rules { members: crate::feature::members::Members::All, ..Rules::default() };
+    let items: Vec<_> =
+        scan(source, SourceType::ts(), &rules).unwrap().into_iter().map(|i| (i.name, i.kind, i.documented)).collect();
+    assert_eq!(items, [item("P", Kind::Variable, true), item("Q", Kind::Variable, false)]);
+}
+
 /// A `@param` name can start the next line, past its `*`, and a tag with no name gives none.
 #[test]
 fn param_names_can_start_the_next_line() {
