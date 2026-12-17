@@ -1,13 +1,13 @@
 {
   "total": {
     "lines": {
-      "total": 5067,
-      "covered": 5067,
+      "total": 5081,
+      "covered": 5081,
       "pct": 100
     },
     "functions": {
-      "total": 1331,
-      "covered": 1331,
+      "total": 1337,
+      "covered": 1337,
       "pct": 100
     }
   }
