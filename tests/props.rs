@@ -1925,6 +1925,16 @@ fn every_member_counts_when_asked(tc: TestCase) {
     }
 }
 
+/// A method written `m() {}` in a `@namespace` object counts as a method of it. The property above
+/// only writes one when it draws a tagged object with three keys.
+#[test]
+fn namespace_methods_count_as_members() {
+    let source = "/** @namespace */\nexport const N = { m() {} };\n";
+    let rules = Rules { members: Members::All, ..Rules::default() };
+    let items: Vec<_> = scan(source, SourceType::ts(), &rules).unwrap().into_iter().map(|i| (i.name, i.kind)).collect();
+    assert_eq!(items, [("N".to_owned(), Kind::Variable), ("N.m".to_owned(), Kind::Method)]);
+}
+
 /// With `"commonjsMembers": true`, `X.prototype.m = …` and `X.m = …` at the top level are members
 /// of `X` when it's a function or class declared there, counting where `X` does, and in a CommonJS
 /// file `this.a = …` exports `a`. Off, none of them are items.
