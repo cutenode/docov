@@ -1,3 +1,7 @@
 # lychee: tools/lint.sh checks the local links and anchors, and scheduled.yml the rest weekly.
 include_fragments = "full"
 extensions = ["md"]
+# GitHub's issue page only has the last 20 comments in its HTML and loads the rest with script, so
+# a link to an older comment fails the fragment check once its thread grows (#98). Check the issue
+# itself instead.
+remap = ['^(https://github\.com/[^/]+/[^/]+/issues/\d+)#issuecomment-\d+$ $1']
