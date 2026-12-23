@@ -110,8 +110,7 @@ pub struct Subject<'a, 's> {
 impl Subject<'_, '_> {
     /// Where its block starts: its `/**`.
     pub fn block(&self) -> u32 {
-        // The block's span starts past its `/**`.
-        self.doc.span.start - 3
+        self.doc.comment_span().start
     }
 
     /// Where its description's text starts, if it has one.
@@ -133,9 +132,8 @@ impl Subject<'_, '_> {
     /// Adds a finding for each message TSDoc's parser has about `group`'s part of its block's
     /// grammar, as `id: text`.
     pub fn tsdoc(&self, group: Group, out: &mut Vec<Finding>) {
-        let block = self.block();
-        // The block's span ends before its `*/`.
-        let comment = &self.source[block as usize..self.doc.span.end as usize + 2];
+        let span = self.doc.comment_span();
+        let (block, comment) = (span.start, span.source_text(self.source));
         let parsed = self.parsed.get_or_init(|| {
             if self.jsdoc_types {
                 tsdoc::parse(&tsdoc::jsdoc_types::blank(comment, block, self.doc), self.tsdoc)
