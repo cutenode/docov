@@ -352,7 +352,7 @@ fn collect_here<T>(
         collector.skip(comment.span.start, || "a block".into(), "a license header, not docs");
     }
     let stubs: Vec<u32> =
-        collector.docs.values().filter(|doc| doc::placeholder(doc)).map(|doc| doc.span.start - 3).collect();
+        collector.docs.values().filter(|doc| doc::placeholder(doc)).map(|doc| doc.comment_span().start).collect();
     for at in stubs {
         collector.skip(at, || "a block".into(), "a stub, whose description is still TODO");
     }

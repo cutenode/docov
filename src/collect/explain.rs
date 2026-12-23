@@ -49,8 +49,7 @@ impl Collected<'_> {
             return format!("left out: {why}");
         }
         let block = |doc: &oxc_jsdoc::JSDoc| {
-            // The block's span starts past its `/**`.
-            let (line, column) = self.lines.position(doc.span.start as usize - 3);
+            let (line, column) = self.lines.position(doc.comment_span().start as usize);
             format!("{line}:{column}")
         };
         if !rules.documents(found) {
