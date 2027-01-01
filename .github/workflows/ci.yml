@@ -60,7 +60,7 @@ jobs:
       # The linters tools/lint.sh runs where they're installed, needed once rather than per OS.
       # Dependabot doesn't bump these versions.
       - if: runner.os == 'Linux'
-        uses: taiki-e/install-action@ddbdb3c12fbe943b2930a6348dda5ca57d70454f # v2.90.18
+        uses: taiki-e/install-action@22bcfa50df7492e061fabef284e558f934ac863e # v2.91.9
         with:
           tool: cargo-deny@0.20.2,zizmor@1.31.1,shellcheck@0.11.0,typos@1.51.1,cargo-shear@1.14.0
       # install-action doesn't carry actionlint. go install checks it against Go's checksum database.
@@ -104,7 +104,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
-      - uses: taiki-e/install-action@ddbdb3c12fbe943b2930a6348dda5ca57d70454f # v2.90.18
+      - uses: taiki-e/install-action@22bcfa50df7492e061fabef284e558f934ac863e # v2.91.9
         with:
           tool: cargo-nextest@0.9.149,cargo-llvm-cov@0.9.1
       # @microsoft/tsdoc and @microsoft/tsdoc-config, for tests/tsdoc-oracle.test.mjs.
@@ -120,14 +120,14 @@ jobs:
         run: echo "DOTNET_ROOT=$(dirname "$(realpath "$(command -v dotnet)")")" >> "$GITHUB_ENV"
       # Each coverage run's per-file table in the job summary. A run under its thresholds still
       # writes its lcov, so this shows where it fell short.
-      - uses: danielpalme/ReportGenerator-GitHub-Action@fd404d06b34ea07a99ad9bf691bfc0b2cb9fcdb4 # 5.6.3
+      - uses: danielpalme/ReportGenerator-GitHub-Action@9535cb1281eb2ecd399e00e357c7edeaab0403a7 # 5.6.4
         if: ${{ !cancelled() && hashFiles('coverage/suite.lcov') != '' }}
         with:
           reports: coverage/suite.lcov
           targetdir: coverage/suite
           reporttypes: MarkdownSummaryGithub
           title: Coverage, whole suite (${{ matrix.os }})
-      - uses: danielpalme/ReportGenerator-GitHub-Action@fd404d06b34ea07a99ad9bf691bfc0b2cb9fcdb4 # 5.6.3
+      - uses: danielpalme/ReportGenerator-GitHub-Action@9535cb1281eb2ecd399e00e357c7edeaab0403a7 # 5.6.4
         if: ${{ !cancelled() && hashFiles('coverage/props.lcov') != '' }}
         with:
           reports: coverage/props.lcov
